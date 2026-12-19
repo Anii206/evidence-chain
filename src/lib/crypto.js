@@ -183,3 +183,75 @@ export async function verifyChain(blocks) {
     reason: null,
   };
 }
+
+/**
+ * Build a SHA-256 Merkle tree from an array of hex digests.
+ * Odd nodes at any level > 1 are paired with a duplicate of themselves.
+ * @param {string[]} hashes
+ * @returns {Promise<{ root: string | null, leafCount: number, levels: Array<Array<{ id: string, hash: string, leftId: string | null, rightId: string | null }>> }>}
+ */
+export async function buildMerkleTree(hashes) {
+  const validHashes = (Array.isArray(hashes) ? hashes : []).filter(
+    (h) => typeof h === 'string' && h.length > 0
+  );
+
+  if (validHashes.length === 0) {
+    return { root: null, leafCount: 0, levels: [] };
+  }
+
+  let currentLevel = validHashes.map((hash, idx) => ({
+    id: `L0-N${idx}`,
+    hash,
+    leftId: null,
+    rightId: null,
+  }));
+
+  const levels = [currentLevel];
+  let levelIdx = 1;
+
+  while (currentLevel.length > 1) {
+    const nextLevel = [];
+    for (let i = 0; i < currentLevel.length; i += 2) {
+      const left = currentLevel[i];
+      const right = currentLevel[i + 1] ?? currentLevel[i];
+      const combinedHash = await sha256String(`${left.hash}${right.hash}`);
+      nextLevel.push({
+        id: `L${levelIdx}-N${nextLevel.length}`,
+        hash: combinedHash,
+        leftId: left.id,
+        rightId: right.id,
+      });
+    }
+    levels.push(nextLevel);
+    currentLevel = nextLevel;
+    levelIdx += 1;
+  }
+
+  return {
+    root: currentLevel[0]?.hash ?? null,
+    leafCount: validHashes.length,
+    levels,
+  };
+}
+
+/**
+ * Compute Shannon entropy (0.00 - 8.00 bits/byte) for a raw byte array.
+ * @param {Uint8Array} bytes
+ * @returns {number}
+ */
+export function computeShannonEntropy(bytes) {
+  if (!bytes || bytes.length === 0) return 0;
+  const freq = new Uint32Array(256);
+  for (let i = 0; i < bytes.length; i += 1) {
+    freq[bytes[i]] += 1;
+  }
+  let entropy = 0;
+  const total = bytes.length;
+  for (let i = 0; i < 256; i += 1) {
+    const count = freq[i];
+    if (count === 0) continue;
+    const p = count / total;
+    entropy -= p * Math.log2(p);
+  }
+  return entropy;
+}

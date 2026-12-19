@@ -16,11 +16,13 @@ import {
   X,
 } from 'lucide-react';
 import { GENESIS_PREV_HASH, computeBlockHash } from '../lib/crypto.js';
+import { getRoleConfig } from '../lib/roles.js';
 import {
   exportLedgerCSV,
   exportLedgerJSON,
   saveLedger,
 } from '../lib/store.js';
+import MerkleTreeCard from './MerkleTreeCard.jsx';
 import StampBadge from './StampBadge.jsx';
 
 const EVENT_TYPES = [
@@ -68,15 +70,18 @@ function truncateHash(hash) {
 
 export default function LedgerPanel({
   blocks = [],
+  roleId = 'field_officer',
   onBlocksChange,
   onResetDemo,
   brokenIndex = null,
   scanState = null,
+  jumpBlockRequest = null,
   onPrintCertificate,
   onNotify,
 }) {
   const blockRefs = useRef({});
   const focusTimerRef = useRef(null);
+  const roleConfig = getRoleConfig(roleId);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [eventFilter, setEventFilter] = useState('ALL');
@@ -98,6 +103,12 @@ export default function LedgerPanel({
       if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!roleConfig.canTransfer) {
+      setShowTransferForm(false);
+    }
+  }, [roleConfig.canTransfer]);
 
   const exhibits = useMemo(() => {
     const map = new Map();
@@ -180,6 +191,13 @@ export default function LedgerPanel({
       }
     });
   };
+
+  useEffect(() => {
+    if (jumpBlockRequest && typeof jumpBlockRequest.index === 'number') {
+      handleJumpToBlock(jumpBlockRequest.index);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpBlockRequest]);
 
   const handleCopy = async (key, label, value) => {
     if (!value) return;
@@ -316,6 +334,24 @@ export default function LedgerPanel({
       <div>
         <div className="section-kicker">SEC-03 // IMMUTABLE LOG</div>
 
+        {!roleConfig.canTransfer && (
+          <div className="role-restricted-banner" role="status">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <StampBadge variant="transfer" animateSlam={false}>
+                ROLE RESTRICTED
+              </StampBadge>
+              <span>
+                <strong>{roleConfig.label}</strong> is in read-only forensic
+                audit mode. Custody transfers and tamper simulations are disabled.
+              </span>
+            </div>
+          </div>
+        )}
+
+        <div style={{ marginBottom: '18px' }}>
+          <MerkleTreeCard blocks={blocks} onNotify={onNotify} />
+        </div>
+
         {/* Toolbar: Filters, Custody Transfer drawer trigger, Exports, Print */}
         <section className="panel reg-card">
           <div className="panel-header">
@@ -372,12 +408,21 @@ export default function LedgerPanel({
                   type="button"
                   className="btn btn-amber"
                   onClick={() => setShowTransferForm((prev) => !prev)}
-                  disabled={exhibits.length === 0}
+                  disabled={exhibits.length === 0 || !roleConfig.canTransfer}
+                  title={
+                    roleConfig.canTransfer
+                      ? 'Append a hash-chained custody transfer block'
+                      : 'Restricted in COURT AUDITOR read-only mode'
+                  }
                   whileTap={{ scale: 0.97 }}
                 >
                   {showTransferForm ? <X size={13} /> : <Plus size={13} />}
                   <span>
-                    {showTransferForm ? 'Close Transfer' : 'Log Custody Transfer'}
+                    {!roleConfig.canTransfer
+                      ? 'Transfer Restricted'
+                      : showTransferForm
+                        ? 'Close Transfer'
+                        : 'Log Custody Transfer'}
                   </span>
                 </motion.button>
 
@@ -682,69 +727,70 @@ export default function LedgerPanel({
               No custody blocks match the active filter criteria.
             </p>
           ) : (
-            <div
-              className="timeline"
-              key={`${eventFilter}-${searchQuery}-${blocks.length}`}
-            >
-              {filteredBlocks.map((block, listIdx) => {
-                const isBroken = brokenIndex === block.index;
-                const isFocused = focusedIndex === block.index;
-                const isScanned =
-                  scanState && block.index <= scanState.activeIndex;
-                const isScanFail =
-                  isScanned &&
-                  !scanState.valid &&
-                  block.index === scanState.brokenIndex;
-                const isScanPass = isScanned && !isScanFail;
+            <div className="timeline">
+              <AnimatePresence initial={false}>
+                {filteredBlocks.map((block, listIdx) => {
+                  const isBroken = brokenIndex === block.index;
+                  const isFocused = focusedIndex === block.index;
+                  const isScanned =
+                    scanState && block.index <= scanState.activeIndex;
+                  const isScanFail =
+                    isScanned &&
+                    !scanState.valid &&
+                    block.index === scanState.brokenIndex;
+                  const isScanPass = isScanned && !isScanFail;
 
-                const prevKey = `prev-${block.index}`;
-                const currKey = `curr-${block.index}`;
-                const isLast = listIdx === filteredBlocks.length - 1;
-                const staggerDelay = Math.min(listIdx * 0.04, 0.28);
+                  const prevKey = `prev-${block.index}`;
+                  const currKey = `curr-${block.index}`;
+                  const isLast = listIdx === filteredBlocks.length - 1;
+                  const staggerDelay = Math.min(listIdx * 0.03, 0.2);
 
-                const itemStateClass =
-                  isBroken || isScanFail
-                    ? 'timeline-item--scan-fail'
-                    : isScanPass
-                      ? 'timeline-item--scan-pass'
-                      : isFocused
-                        ? 'timeline-item--focused'
+                  const itemStateClass =
+                    isBroken || isScanFail
+                      ? 'timeline-item--scan-fail'
+                      : isScanPass
+                        ? 'timeline-item--scan-pass'
+                        : isFocused
+                          ? 'timeline-item--focused'
+                          : '';
+
+                  const nodeStateClass =
+                    isBroken || isScanFail
+                      ? 'timeline-node--broken'
+                      : isScanPass
+                        ? 'timeline-node--pass'
                         : '';
 
-                const nodeStateClass =
-                  isBroken || isScanFail
-                    ? 'timeline-node--broken'
-                    : isScanPass
-                      ? 'timeline-node--pass'
-                      : '';
-
-                return (
-                  <motion.article
-                    key={`${block.index}-${block.blockHash}`}
-                    ref={(el) => {
-                      blockRefs.current[block.index] = el;
-                    }}
-                    className={`timeline-item ${itemStateClass}`.trim()}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={
-                      isScanFail
-                        ? {
-                            opacity: 1,
-                            y: 0,
-                            boxShadow: [
-                              '0 0 0 0 rgba(239, 68, 68, 0)',
-                              '0 0 18px 0 rgba(239, 68, 68, 0.35)',
-                              'inset 0 0 0 1px rgba(239, 68, 68, 0.3)',
-                            ],
-                          }
-                        : { opacity: 1, y: 0 }
-                    }
-                    transition={{
-                      duration: 0.2,
-                      delay: staggerDelay,
-                      ease: 'easeOut',
-                    }}
-                  >
+                  return (
+                    <motion.article
+                      layout
+                      key={`${block.index}-${block.blockHash}`}
+                      ref={(el) => {
+                        blockRefs.current[block.index] = el;
+                      }}
+                      className={`timeline-item ${itemStateClass}`.trim()}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={
+                        isScanFail
+                          ? {
+                              opacity: 1,
+                              y: 0,
+                              boxShadow: [
+                                '0 0 0 0 rgba(239, 68, 68, 0)',
+                                '0 0 18px 0 rgba(239, 68, 68, 0.35)',
+                                'inset 0 0 0 1px rgba(239, 68, 68, 0.3)',
+                              ],
+                            }
+                          : { opacity: 1, y: 0 }
+                      }
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={{
+                        layout: { type: 'spring', stiffness: 420, damping: 34 },
+                        duration: 0.18,
+                        delay: staggerDelay,
+                        ease: 'easeOut',
+                      }}
+                    >
                     {!isLast && (
                       <motion.svg
                         className="timeline-rail-svg"
@@ -961,8 +1007,9 @@ export default function LedgerPanel({
                       </div>
                     </div>
                   </motion.article>
-                );
-              })}
+                  );
+                })}
+              </AnimatePresence>
             </div>
           )}
         </div>
@@ -1018,11 +1065,20 @@ export default function LedgerPanel({
                 type="button"
                 className="btn btn-danger"
                 onClick={handleSimulateTamper}
-                disabled={blocks.length === 0}
+                disabled={blocks.length === 0 || !roleConfig.canSimulateTamper}
+                title={
+                  roleConfig.canSimulateTamper
+                    ? 'Alter Block #0 without updating blockHash'
+                    : 'Restricted in COURT AUDITOR read-only mode'
+                }
                 whileTap={{ scale: 0.97 }}
               >
                 <ShieldAlert size={13} aria-hidden="true" />
-                <span>Simulate Tamper</span>
+                <span>
+                  {roleConfig.canSimulateTamper
+                    ? 'Simulate Tamper'
+                    : 'Tamper Restricted'}
+                </span>
               </motion.button>
 
               <button type="button" className="btn" onClick={handleReset}>

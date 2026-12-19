@@ -1,24 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import CommandPalette from './components/CommandPalette.jsx';
 import CopyToast from './components/CopyToast.jsx';
 import Header from './components/Header.jsx';
+import HexDrawer from './components/HexDrawer.jsx';
 import IntakePanel from './components/IntakePanel.jsx';
 import LedgerPanel from './components/LedgerPanel.jsx';
 import PrintableCertificate from './components/PrintableCertificate.jsx';
 import StampBadge from './components/StampBadge.jsx';
 import VerifyPanel from './components/VerifyPanel.jsx';
+import { getRoleConfig } from './lib/roles.js';
 import { getBuiltInSampleBytes } from './lib/sampleFiles.js';
-import { loadLedger, resetDemoData } from './lib/store.js';
+import {
+  exportLedgerCSV,
+  exportLedgerJSON,
+  loadLedger,
+  resetDemoData,
+  saveLedger,
+} from './lib/store.js';
 
 export default function App() {
   const [blocks, setBlocks] = useState([]);
   const [activeTab, setActiveTab] = useState('intake');
+  const [roleId, setRoleId] = useState('field_officer');
   const [ledgerVerdict, setLedgerVerdict] = useState(null);
   const [scanState, setScanState] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [toast, setToast] = useState(null);
   const [verifySignal, setVerifySignal] = useState(0);
   const [printFocusExhibit, setPrintFocusExhibit] = useState(null);
+  const [hexInspection, setHexInspection] = useState(null);
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  const [jumpBlockRequest, setJumpBlockRequest] = useState(null);
 
   const toastTimerRef = useRef(null);
   const scanTimerRef = useRef(null);
@@ -60,10 +73,18 @@ export default function App() {
     };
   }, [clearScanTimers]);
 
-  // Global keyboard shortcuts: [1] Intake, [2] Verify, [3] Ledger, [V] Verify Chain
+  // Global keyboard shortcuts: Ctrl+K / Cmd+K Command Palette + [1] [2] [3] [V]
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      if (isPaletteOpen || hexInspection) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+
       const target = e.target;
       const tag = target?.tagName;
       if (
@@ -88,7 +109,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [isPaletteOpen, hexInspection]);
 
   const hydrateLedger = useCallback(
     async (loaderFn) => {
@@ -120,10 +141,35 @@ export default function App() {
     [clearScanTimers]
   );
 
-  const handleResetDemo = () => {
+  const handleRoleChange = useCallback(
+    (nextRoleId) => {
+      setRoleId(nextRoleId);
+      const cfg = getRoleConfig(nextRoleId);
+      showToast(`Role switched: ${cfg.label}`);
+    },
+    [showToast]
+  );
+
+  const handleResetDemo = useCallback(() => {
     hydrateLedger(resetDemoData);
     showToast('Demo vault restored');
-  };
+  }, [hydrateLedger, showToast]);
+
+  const handleSimulateTamperFromPalette = useCallback(() => {
+    const cfg = getRoleConfig(roleId);
+    if (!cfg.canSimulateTamper || blocks.length === 0) return;
+    const mutated = blocks.map((b, idx) =>
+      idx === 0
+        ? {
+            ...b,
+            notes: `${b.notes || ''} [TAMPERED: unauthorized alteration]`,
+          }
+        : b
+    );
+    saveLedger(mutated);
+    handleBlocksMutated(mutated);
+    showToast('Tamper injected at Block #0 (hash unchanged)');
+  }, [blocks, handleBlocksMutated, roleId, showToast]);
 
   const handleScanTrigger = useCallback(
     (verdict) => {
@@ -190,6 +236,11 @@ export default function App() {
     [showToast]
   );
 
+  const handleJumpToBlock = useCallback((index) => {
+    setActiveTab('ledger');
+    setJumpBlockRequest({ index, nonce: Date.now() });
+  }, []);
+
   const brokenIndex =
     ledgerVerdict && !ledgerVerdict.valid ? ledgerVerdict.brokenIndex : null;
 
@@ -200,6 +251,9 @@ export default function App() {
           blocks={blocks}
           activeTab={activeTab}
           onTabChange={setActiveTab}
+          roleId={roleId}
+          onRoleChange={handleRoleChange}
+          onOpenPalette={() => setIsPaletteOpen(true)}
           onResetDemo={handleResetDemo}
           onVerdictChange={setLedgerVerdict}
           onScanTrigger={handleScanTrigger}
@@ -235,8 +289,10 @@ export default function App() {
               >
                 <IntakePanel
                   blocks={blocks}
+                  roleId={roleId}
                   onBlockSealed={handleBlocksMutated}
                   onCacheBytes={cacheExhibitBytes}
+                  onInspectBytes={setHexInspection}
                   onPrintCertificate={handlePrintCertificate}
                   onNotify={showToast}
                 />
@@ -253,8 +309,10 @@ export default function App() {
               >
                 <VerifyPanel
                   blocks={blocks}
+                  roleId={roleId}
                   onBlockLogged={handleBlocksMutated}
                   getExhibitBytes={getExhibitBytes}
+                  onInspectBytes={setHexInspection}
                   onNotify={showToast}
                 />
               </motion.div>
@@ -270,10 +328,12 @@ export default function App() {
               >
                 <LedgerPanel
                   blocks={blocks}
+                  roleId={roleId}
                   onBlocksChange={handleBlocksMutated}
                   onResetDemo={handleResetDemo}
                   brokenIndex={brokenIndex}
                   scanState={scanState}
+                  jumpBlockRequest={jumpBlockRequest}
                   onPrintCertificate={() => handlePrintCertificate(null)}
                   onNotify={showToast}
                 />
@@ -285,6 +345,33 @@ export default function App() {
         <CopyToast toast={toast} />
       </div>
 
+      <HexDrawer
+        inspection={hexInspection}
+        onClose={() => setHexInspection(null)}
+      />
+
+      <CommandPalette
+        isOpen={isPaletteOpen}
+        onClose={() => setIsPaletteOpen(false)}
+        blocks={blocks}
+        roleId={roleId}
+        onSelectRole={handleRoleChange}
+        onNavigateTab={setActiveTab}
+        onVerifyFullLedger={() => setVerifySignal((n) => n + 1)}
+        onExportJSON={() => {
+          exportLedgerJSON(blocks);
+          showToast('JSON manifest exported');
+        }}
+        onExportCSV={() => {
+          exportLedgerCSV(blocks);
+          showToast('CSV custody log exported');
+        }}
+        onPrintCertificate={() => handlePrintCertificate(null)}
+        onSimulateTamper={handleSimulateTamperFromPalette}
+        onResetDemo={handleResetDemo}
+        onJumpToBlock={handleJumpToBlock}
+      />
+
       <footer className="status-footer no-print" aria-label="Workstation status">
         <div className="status-footer-inner">
           <div>
@@ -294,7 +381,7 @@ export default function App() {
               MODE: SIMULATION
             </span>
           </div>
-          <span>[1] INTAKE  [2] VERIFY  [3] LEDGER  [V] VERIFY CHAIN</span>
+          <span>[1] INTAKE  [2] VERIFY  [3] LEDGER  [V] VERIFY  [CTRL+K] PALETTE</span>
         </div>
       </footer>
 

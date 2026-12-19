@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Lock, RotateCcw, ShieldCheck, X } from 'lucide-react';
+import { Command, Lock, RotateCcw, ShieldCheck, X } from 'lucide-react';
 import { verifyChain } from '../lib/crypto.js';
+import { ROLES } from '../lib/roles.js';
+import AnimatedNumber from './AnimatedNumber.jsx';
 import StampBadge from './StampBadge.jsx';
 
 export const TABS = [
@@ -14,6 +16,9 @@ export default function Header({
   blocks = [],
   activeTab,
   onTabChange,
+  roleId,
+  onRoleChange,
+  onOpenPalette,
   onResetDemo,
   onVerdictChange,
   onScanTrigger,
@@ -92,14 +97,65 @@ export default function Header({
           </div>
 
           <div className="header-actions">
+            {/* Simulated Role-Based Access Switcher */}
+            <div
+              className="role-switcher"
+              role="radiogroup"
+              aria-label="Simulated operator role"
+            >
+              {ROLES.map((role) => {
+                const isSelected = roleId === role.id;
+                return (
+                  <button
+                    key={role.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    title={role.shortDesc}
+                    className={`role-btn ${isSelected ? 'role-btn--active' : ''}`}
+                    onClick={() => onRoleChange && onRoleChange(role.id)}
+                  >
+                    {isSelected && (
+                      <motion.span
+                        layoutId="activeRolePill"
+                        className="role-pill-bg"
+                        transition={{
+                          type: 'spring',
+                          stiffness: 460,
+                          damping: 34,
+                        }}
+                      />
+                    )}
+                    <span className="role-btn-label">{role.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {onOpenPalette && (
+              <button
+                type="button"
+                className="cmd-k-btn"
+                onClick={onOpenPalette}
+                title="Open Forensic Command Palette (Ctrl+K)"
+              >
+                <Command size={12} aria-hidden="true" />
+                <span>Ctrl+K</span>
+              </button>
+            )}
+
             <div className="header-stats" aria-label="Vault statistics">
               <div className="header-stat">
                 <span className="header-stat-label">Total Exhibits</span>
-                <span className="header-stat-value">{totalExhibits}</span>
+                <span className="header-stat-value">
+                  <AnimatedNumber value={totalExhibits} />
+                </span>
               </div>
               <div className="header-stat">
                 <span className="header-stat-label">Custody Blocks</span>
-                <span className="header-stat-value">{blocks.length}</span>
+                <span className="header-stat-value">
+                  <AnimatedNumber value={blocks.length} />
+                </span>
               </div>
             </div>
 

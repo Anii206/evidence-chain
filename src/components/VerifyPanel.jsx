@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
+  Binary,
   FileCheck,
   FileWarning,
   Hash,
@@ -13,9 +14,11 @@ import {
   computeBlockHash,
   sha256File,
 } from '../lib/crypto.js';
+import { getRoleConfig } from '../lib/roles.js';
 import { createOneByteTamperedFile } from '../lib/sampleFiles.js';
 import { saveLedger } from '../lib/store.js';
 import { useHashScramble } from '../lib/useHashScramble.js';
+import AnimatedNumber from './AnimatedNumber.jsx';
 import StampBadge from './StampBadge.jsx';
 
 const NIBBLE_POPCOUNT = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4];
@@ -39,13 +42,16 @@ function chunkInto8(items) {
 
 export default function VerifyPanel({
   blocks = [],
+  roleId = 'field_officer',
   onBlockLogged,
   getExhibitBytes,
+  onInspectBytes,
   onNotify,
 }) {
   const fileInputRef = useRef(null);
   const sweepTimerRef = useRef(null);
   const shouldReduceMotion = useReducedMotion();
+  const roleConfig = getRoleConfig(roleId);
 
   const sealedExhibits = useMemo(() => {
     const map = new Map();
@@ -161,12 +167,16 @@ export default function VerifyPanel({
     setLoggedReceipt(null);
     setIsHashing(true);
     try {
-      const digest = await sha256File(file);
+      const [digest, buffer] = await Promise.all([
+        sha256File(file),
+        file.arrayBuffer(),
+      ]);
       setCandidateMeta({
         name: file.name,
         size: file.size,
         mimeType: file.type || 'application/octet-stream',
         hash: digest,
+        bytes: new Uint8Array(buffer),
         verifiedAt: Date.now(),
       });
       triggerScanSweep();
@@ -378,11 +388,31 @@ export default function VerifyPanel({
         <section className="panel reg-card">
           <div className="panel-header">
             <h2 className="panel-title">02B // Candidate Artifact Dropzone</h2>
-            {candidateMeta && (
-              <span className="mono muted" style={{ fontSize: '11px' }}>
-                {candidateMeta.size.toLocaleString()} BYTES
-              </span>
-            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {candidateMeta && onInspectBytes && (
+                <motion.button
+                  type="button"
+                  className="btn"
+                  style={{ padding: '4px 9px', fontSize: '10px' }}
+                  whileTap={{ scale: 0.97 }}
+                  onClick={() =>
+                    onInspectBytes({
+                      name: candidateMeta.name,
+                      mimeType: candidateMeta.mimeType,
+                      bytes: candidateMeta.bytes,
+                    })
+                  }
+                >
+                  <Binary size={12} aria-hidden="true" />
+                  <span>Inspect Bytes</span>
+                </motion.button>
+              )}
+              {candidateMeta && (
+                <span className="mono muted" style={{ fontSize: '11px' }}>
+                  {candidateMeta.size.toLocaleString()} BYTES
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="panel-body" style={{ display: 'grid', gap: '12px' }}>
@@ -696,7 +726,12 @@ export default function VerifyPanel({
                     type="button"
                     className={`btn ${comparison.isMatch ? 'btn-verify' : 'btn-primary'}`}
                     onClick={handleLogVerification}
-                    disabled={isLogging}
+                    disabled={isLogging || !roleConfig.canLogVerify}
+                    title={
+                      roleConfig.canLogVerify
+                        ? 'Append verification audit block to ledger'
+                        : 'Read-only in COURT AUDITOR mode'
+                    }
                     whileTap={{ scale: 0.97 }}
                   >
                     {comparison.isMatch ? (
@@ -705,9 +740,11 @@ export default function VerifyPanel({
                       <ShieldAlert size={13} aria-hidden="true" />
                     )}
                     <span>
-                      {isLogging
-                        ? 'Recording Event...'
-                        : 'Log Verification Event to Ledger'}
+                      {!roleConfig.canLogVerify
+                        ? 'Audit Logging Restricted'
+                        : isLogging
+                          ? 'Recording Event...'
+                          : 'Log Verification Event to Ledger'}
                     </span>
                   </motion.button>
                 </div>
@@ -802,7 +839,13 @@ export default function VerifyPanel({
                         : 'var(--verdict-tampered)',
                     }}
                   >
-                    {comparison.diffBits} / 256 bits ({comparison.avalanchePct}%)
+                    {comparison.diffBits} / 256 bits (
+                    <AnimatedNumber
+                      value={Number(comparison.avalanchePct)}
+                      decimals={1}
+                      suffix="%"
+                    />
+                    )
                   </strong>
                 </span>
               </div>

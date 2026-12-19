@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Binary,
   Check,
   Copy,
   FileText,
@@ -14,6 +15,7 @@ import {
   computeBlockHash,
   sha256File,
 } from '../lib/crypto.js';
+import { getRoleConfig } from '../lib/roles.js';
 import { SAMPLE_FILES, createSampleFile } from '../lib/sampleFiles.js';
 import { saveLedger } from '../lib/store.js';
 import { useHashScramble } from '../lib/useHashScramble.js';
@@ -36,12 +38,15 @@ function getNextExhibitLabel(blocks) {
 
 export default function IntakePanel({
   blocks = [],
+  roleId = 'field_officer',
   onBlockSealed,
   onCacheBytes,
+  onInspectBytes,
   onPrintCertificate,
   onNotify,
 }) {
   const fileInputRef = useRef(null);
+  const roleConfig = getRoleConfig(roleId);
 
   const [isDragging, setIsDragging] = useState(false);
   const [isHashing, setIsHashing] = useState(false);
@@ -71,14 +76,16 @@ export default function IntakePanel({
         file.arrayBuffer(),
       ]);
       const mimeType = file.type || 'application/octet-stream';
+      const rawBytes = new Uint8Array(buffer);
       if (onCacheBytes) {
-        onCacheBytes(digest, new Uint8Array(buffer), mimeType);
+        onCacheBytes(digest, rawBytes, mimeType);
       }
       setFileMeta({
         name: file.name,
         size: file.size,
         mimeType,
         hash: digest,
+        bytes: rawBytes,
       });
     } catch (err) {
       setFileMeta(null);
@@ -165,6 +172,13 @@ export default function IntakePanel({
     e.preventDefault();
     setFormError(null);
 
+    if (!roleConfig.canSeal) {
+      setFormError(
+        `ROLE RESTRICTED: ${roleConfig.label} cannot seal new exhibits. Switch to FIELD OFFICER.`
+      );
+      return;
+    }
+
     if (!fileMeta?.hash) {
       setFormError(
         'Select or drop an evidence file to compute its SHA-256 fingerprint.'
@@ -238,13 +252,47 @@ export default function IntakePanel({
     <div>
       <div className="section-kicker">SEC-01 // CRYPTO INTAKE</div>
 
+      {!roleConfig.canSeal && (
+        <div className="role-restricted-banner" role="status">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <StampBadge variant="transfer" animateSlam={false}>
+              ROLE RESTRICTED
+            </StampBadge>
+            <span>
+              <strong>{roleConfig.label}</strong> clearance cannot seal new intake
+              exhibits. File hashing &amp; byte inspection remain available.
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* 60/40 Split */}
       <div className="intake-grid">
         {/* Left 60%: Tactile dropzone + 1-click samples + live SHA-256 readout card */}
         <section className="panel reg-card">
           <div className="panel-header">
             <h2 className="panel-title">01A // Evidence File Fingerprint</h2>
-            {fileMeta && <StampBadge variant="verified">HASH READY</StampBadge>}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {fileMeta && onInspectBytes && (
+                <motion.button
+                  type="button"
+                  className="btn"
+                  style={{ padding: '4px 9px', fontSize: '10px' }}
+                  whileTap={{ scale: 0.97 }}
+                  onClick={() =>
+                    onInspectBytes({
+                      name: fileMeta.name,
+                      mimeType: fileMeta.mimeType,
+                      bytes: fileMeta.bytes,
+                    })
+                  }
+                >
+                  <Binary size={12} aria-hidden="true" />
+                  <span>Inspect Bytes</span>
+                </motion.button>
+              )}
+              {fileMeta && <StampBadge variant="verified">HASH READY</StampBadge>}
+            </div>
           </div>
 
           <div className="panel-body">
@@ -489,12 +537,16 @@ export default function IntakePanel({
                 <motion.button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={isHashing || isSealing}
+                  disabled={isHashing || isSealing || !roleConfig.canSeal}
                   whileTap={{ scale: 0.97 }}
                 >
                   <Lock size={13} aria-hidden="true" />
                   <span>
-                    {isSealing ? 'Sealing Block...' : 'Seal Exhibit to Vault'}
+                    {!roleConfig.canSeal
+                      ? 'Intake Restricted'
+                      : isSealing
+                        ? 'Sealing Block...'
+                        : 'Seal Exhibit to Vault'}
                   </span>
                 </motion.button>
               </div>
