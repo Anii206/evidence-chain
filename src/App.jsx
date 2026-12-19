@@ -164,7 +164,7 @@ export default function App() {
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.22, ease: 'easeOut' }}
+                transition={{ duration: 0.2, ease: 'easeOut' }}
               >
                 <IntakePanel
                   blocks={blocks}
@@ -180,7 +180,7 @@ export default function App() {
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.22, ease: 'easeOut' }}
+                transition={{ duration: 0.2, ease: 'easeOut' }}
               >
                 <VerifyPanel
                   blocks={blocks}
@@ -196,7 +196,7 @@ export default function App() {
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.22, ease: 'easeOut' }}
+                transition={{ duration: 0.2, ease: 'easeOut' }}
               >
                 <LedgerPanel
                   blocks={blocks}
@@ -213,6 +213,19 @@ export default function App() {
 
         <CopyToast toast={toast} />
       </div>
+
+      <footer className="status-footer" aria-label="Workstation status">
+        <div className="status-footer-inner">
+          <div>
+            <span className="status-dot" aria-hidden="true" />
+            <span>
+              SYS: READY // CRYPTO: WEB-CRYPTO SHA-256 // STORAGE: LOCAL //
+              MODE: SIMULATION
+            </span>
+          </div>
+          <span>LEDGER BLOCKS: {blocks.length}</span>
+        </div>
+      </footer>
     </MotionConfig>
   );
 }

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
   Copy,
@@ -14,9 +14,8 @@ import {
   sha256File,
 } from '../lib/crypto.js';
 import { saveLedger } from '../lib/store.js';
+import { useHashScramble } from '../lib/useHashScramble.js';
 import StampBadge from './StampBadge.jsx';
-
-const HEX_CHARS = '0123456789abcdef';
 
 function formatBytes(bytes) {
   if (typeof bytes !== 'number' || Number.isNaN(bytes)) return '0 B';
@@ -29,13 +28,11 @@ function formatBytes(bytes) {
 
 export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
   const fileInputRef = useRef(null);
-  const shouldReduceMotion = useReducedMotion();
 
   const [isDragging, setIsDragging] = useState(false);
   const [isHashing, setIsHashing] = useState(false);
   const [isSealing, setIsSealing] = useState(false);
   const [fileMeta, setFileMeta] = useState(null);
-  const [displayedHash, setDisplayedHash] = useState('');
   const [hashError, setHashError] = useState(null);
 
   const [caseId, setCaseId] = useState('');
@@ -47,45 +44,7 @@ export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
   const [receipt, setReceipt] = useState(null);
   const [copiedField, setCopiedField] = useState(null);
 
-  // Brief ~380ms cryptographic hex decode effect when a new file hash arrives
-  useEffect(() => {
-    const target = fileMeta?.hash;
-    if (!target) {
-      setDisplayedHash('');
-      return undefined;
-    }
-
-    if (shouldReduceMotion) {
-      setDisplayedHash(target);
-      return undefined;
-    }
-
-    let frameId = 0;
-    const duration = 380;
-    const start = performance.now();
-
-    const step = (now) => {
-      const progress = Math.min(1, (now - start) / duration);
-      const lockedCount = Math.floor(progress * target.length);
-      let next = '';
-      for (let i = 0; i < target.length; i += 1) {
-        if (i < lockedCount) {
-          next += target[i];
-        } else {
-          next += HEX_CHARS[Math.floor(Math.random() * 16)];
-        }
-      }
-      setDisplayedHash(next);
-      if (progress < 1) {
-        frameId = requestAnimationFrame(step);
-      } else {
-        setDisplayedHash(target);
-      }
-    };
-
-    frameId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frameId);
-  }, [fileMeta?.hash, shouldReduceMotion]);
+  const displayedHash = useHashScramble(fileMeta?.hash, 350);
 
   const processFile = async (file) => {
     if (!file) return;
@@ -161,7 +120,7 @@ export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
         setCopiedField((curr) => (curr === field ? null : curr));
       }, 1800);
     } catch {
-      // Clipboard API unavailable in restricted context
+      // Clipboard API unavailable
     }
   };
 
@@ -239,8 +198,9 @@ export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
     <div>
       <div className="section-kicker">SEC-01 // CRYPTO INTAKE</div>
 
+      {/* 60/40 Split */}
       <div className="intake-grid">
-        {/* Left focal column: Evidence dropzone + live SHA-256 decode preview */}
+        {/* Left 60%: Tactile dropzone + live SHA-256 readout card */}
         <section className="panel reg-card">
           <div className="panel-header">
             <h2 className="panel-title">01A // Evidence File Fingerprint</h2>
@@ -249,16 +209,16 @@ export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
 
           <div className="panel-body">
             <motion.div
-              className={`dropzone ${isDragging ? 'dropzone--active' : ''}`}
+              className={`dropzone reg-card ${isDragging ? 'dropzone--active' : ''}`}
               onDragEnter={handleDragEnter}
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
               animate={{
-                scale: isDragging ? 1.012 : 1,
-                borderColor: isDragging ? '#ffffff' : '#3a3a3a',
+                scale: isDragging ? 1.008 : 1,
+                borderColor: isDragging ? '#ffffff' : '#333338',
               }}
-              transition={{ duration: 0.16, ease: 'easeOut' }}
+              transition={{ duration: 0.15, ease: 'easeOut' }}
             >
               <input
                 ref={fileInputRef}
@@ -269,7 +229,7 @@ export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
               />
               <motion.div
                 animate={{ y: isDragging ? -3 : 0 }}
-                transition={{ duration: 0.16 }}
+                transition={{ duration: 0.15 }}
               >
                 <Upload size={24} className="muted" aria-hidden="true" />
               </motion.div>
@@ -281,7 +241,8 @@ export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
                     : 'DROP EVIDENCE FILE OR CLICK TO BROWSE'}
               </div>
               <div className="dropzone-sub">
-                Any file type accepted. Bytes are hashed locally via Web Crypto API — zero server upload.
+                Any file type accepted. Raw bytes are hashed locally via Web
+                Crypto API — zero server upload.
               </div>
             </motion.div>
 
@@ -304,7 +265,7 @@ export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
               </div>
             )}
 
-            <div style={{ marginTop: '16px', display: 'grid', gap: '10px' }}>
+            <div style={{ marginTop: '14px', display: 'grid', gap: '10px' }}>
               <div className="meta-grid">
                 <div className="meta-cell">
                   <div className="meta-label">File Name</div>
@@ -362,7 +323,7 @@ export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
                   {isHashing
                     ? 'Computing 256-bit digest...'
                     : fileMeta
-                      ? displayedHash || fileMeta.hash
+                      ? displayedHash
                       : '0000000000000000000000000000000000000000000000000000000000000000'}
                 </div>
               </div>
@@ -370,7 +331,7 @@ export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
           </div>
         </section>
 
-        {/* Right metadata rail: Intake dossier & seal action */}
+        {/* Right 40%: Case/Exhibit metadata form + Seal button */}
         <section className="panel reg-card">
           <div className="panel-header">
             <h2 className="panel-title">01B // Intake Dossier &amp; Seal</h2>
@@ -488,10 +449,10 @@ export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
             key={receipt.blockHash}
             className="receipt-card reg-card"
             aria-label="Sealed exhibit confirmation receipt"
-            initial={{ opacity: 0, y: 12, scale: 0.99 }}
+            initial={{ opacity: 0, y: 10, scale: 0.99 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8 }}
-            transition={{ duration: 0.24, ease: 'easeOut' }}
+            transition={{ duration: 0.22, ease: 'easeOut' }}
           >
             <div className="panel-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>

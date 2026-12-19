@@ -11,25 +11,25 @@ const VARIANT_META = {
   sealed: {
     className: 'stamp--sealed',
     defaultLabel: 'SEALED',
-    rotate: -2.2,
+    rotate: -2.5,
     Icon: Lock,
   },
   verified: {
     className: 'stamp--verified',
     defaultLabel: 'VERIFIED',
-    rotate: -2.4,
+    rotate: -2.5,
     Icon: ShieldCheck,
   },
   tampered: {
     className: 'stamp--tampered',
     defaultLabel: 'TAMPERED',
-    rotate: -2.8,
+    rotate: -2.5,
     Icon: ShieldAlert,
   },
   transfer: {
     className: 'stamp--transfer',
     defaultLabel: 'TRANSFER',
-    rotate: -1.8,
+    rotate: -2.0,
     Icon: AlertTriangle,
   },
   simulation: {
@@ -66,7 +66,7 @@ export default function StampBadge({
     <motion.span
       className={`stamp ${meta.className} ${className}`.trim()}
       initial={{
-        scale: 1.35,
+        scale: 1.45,
         opacity: 0,
         rotate: meta.rotate - 3.5,
       }}
@@ -77,9 +77,9 @@ export default function StampBadge({
       }}
       transition={{
         type: 'spring',
-        stiffness: 560,
+        stiffness: 580,
         damping: 24,
-        mass: 0.65,
+        mass: 0.6,
       }}
     >
       {showIcon && <Icon size={12} strokeWidth={2.25} aria-hidden="true" />}

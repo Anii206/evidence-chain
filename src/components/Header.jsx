@@ -123,7 +123,7 @@ export default function Header({
                 >
                   {isActive && (
                     <motion.span
-                      layoutId="activeTabIndicator"
+                      layoutId="nav-indicator"
                       className="tab-indicator"
                       transition={{
                         type: 'spring',

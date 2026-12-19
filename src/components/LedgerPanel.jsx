@@ -583,24 +583,36 @@ export default function LedgerPanel({
                     }}
                   >
                     {!isLast && (
-                      <motion.div
-                        className="timeline-connector"
-                        initial={{ scaleY: 0 }}
-                        animate={{ scaleY: 1 }}
+                      <motion.svg
+                        className="timeline-rail-svg"
+                        viewBox="0 0 16 100"
+                        preserveAspectRatio="none"
+                        initial={{ opacity: 0, scaleY: 0 }}
+                        animate={{ opacity: 1, scaleY: 1 }}
                         transition={{
                           duration: 0.22,
                           delay: staggerDelay,
                           ease: 'easeOut',
                         }}
-                        style={{
-                          backgroundColor: isScanPass
-                            ? 'var(--verdict-verified)'
-                            : isScanFail || isBroken
-                              ? 'var(--verdict-tampered)'
-                              : undefined,
-                        }}
+                        style={{ transformOrigin: 'top center' }}
                         aria-hidden="true"
-                      />
+                      >
+                        <line
+                          x1="8"
+                          y1="0"
+                          x2="8"
+                          y2="100"
+                          stroke={
+                            isScanFail || isBroken
+                              ? 'var(--verdict-tampered)'
+                              : isScanPass
+                                ? 'var(--verdict-verified)'
+                                : '#333338'
+                          }
+                          strokeWidth="1.5"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      </motion.svg>
                     )}
 
                     <span
