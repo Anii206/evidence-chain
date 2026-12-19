@@ -1,0 +1,177 @@
+import {
+  GENESIS_PREV_HASH,
+  computeBlockHash,
+  sha256String,
+} from './crypto.js';
+
+export const LEDGER_STORAGE_KEY = 'evidencechain_v1_ledger';
+
+const DEMO_WITNESS_CONTENT =
+  'On 19 Dec 2026 at 08:15 IST, badge #402 entered Storage Room B.';
+
+async function createDemoSeedBlocks() {
+  const fileHash = await sha256String(DEMO_WITNESS_CONTENT);
+  const fileSize = new TextEncoder().encode(DEMO_WITNESS_CONTENT).length;
+
+  const genesisPayload = {
+    index: 0,
+    timestamp: '2026-12-19T08:20:00.000Z',
+    eventType: 'GENESIS_SEAL',
+    caseId: 'CASE-2026-041',
+    exhibitId: 'EXH-001',
+    fileName: 'witness_statement_01.txt',
+    fileSize,
+    fileHash,
+    actor: 'Det. R. Kulkarni (Badge #118)',
+    custodian: 'Evidence Vault A — Intake Terminal',
+    notes:
+      'Initial forensic intake and cryptographic seal of synthetic witness statement.',
+    prevHash: GENESIS_PREV_HASH,
+  };
+
+  const genesisHash = await computeBlockHash(genesisPayload);
+  const genesisBlock = {
+    ...genesisPayload,
+    blockHash: genesisHash,
+  };
+
+  const transferPayload = {
+    index: 1,
+    timestamp: '2026-12-19T09:05:00.000Z',
+    eventType: 'CUSTODY_TRANSFER',
+    caseId: 'CASE-2026-041',
+    exhibitId: 'EXH-001',
+    fileName: 'witness_statement_01.txt',
+    fileSize,
+    fileHash,
+    actor: 'Forensic Analyst M. Deshmukh (Badge #204)',
+    custodian: 'Digital Forensics Lab — Workstation 03',
+    notes:
+      'Custody transferred from Intake Terminal to Digital Forensics Lab for verification.',
+    prevHash: genesisHash,
+  };
+
+  const transferHash = await computeBlockHash(transferPayload);
+  const transferBlock = {
+    ...transferPayload,
+    blockHash: transferHash,
+  };
+
+  return [genesisBlock, transferBlock];
+}
+
+/**
+ * Persist blocks to localStorage.
+ * @param {Array<Record<string, unknown>>} blocks
+ */
+export function saveLedger(blocks) {
+  if (!Array.isArray(blocks)) {
+    throw new TypeError('saveLedger expects an array of blocks.');
+  }
+  localStorage.setItem(LEDGER_STORAGE_KEY, JSON.stringify(blocks));
+}
+
+/**
+ * Reset localStorage ledger to the pre-seeded fictional demo case (CASE-2026-041 / EXH-001).
+ * @returns {Promise<Array<Record<string, unknown>>>}
+ */
+export async function resetDemoData() {
+  const seed = await createDemoSeedBlocks();
+  saveLedger(seed);
+  return seed;
+}
+
+/**
+ * Load ledger from localStorage, or pre-seed demo data on first visit.
+ * @returns {Promise<Array<Record<string, unknown>>>}
+ */
+export async function loadLedger() {
+  const raw = localStorage.getItem(LEDGER_STORAGE_KEY);
+  if (!raw) {
+    return resetDemoData();
+  }
+
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed;
+    }
+  } catch {
+    // Fall through to re-seed if stored JSON is corrupted
+  }
+
+  return resetDemoData();
+}
+
+function triggerDownload(content, filename, mimeType) {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') {
+    return;
+  }
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Export the custody ledger as a formatted JSON manifest and trigger download.
+ * @param {Array<Record<string, unknown>>} blocks
+ * @returns {string}
+ */
+export function exportLedgerJSON(blocks) {
+  const payload = {
+    schema: 'evidencechain.ledger.v1',
+    exportedAt: new Date().toISOString(),
+    blockCount: Array.isArray(blocks) ? blocks.length : 0,
+    blocks: Array.isArray(blocks) ? blocks : [],
+  };
+  const json = JSON.stringify(payload, null, 2);
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  triggerDownload(json, `evidencechain-ledger-${stamp}.json`, 'application/json');
+  return json;
+}
+
+function escapeCsvCell(value) {
+  const str = value === null || value === undefined ? '' : String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+/**
+ * Export the custody ledger as an RFC-4180 CSV file and trigger download.
+ * @param {Array<Record<string, unknown>>} blocks
+ * @returns {string}
+ */
+export function exportLedgerCSV(blocks) {
+  const headers = [
+    'index',
+    'timestamp',
+    'eventType',
+    'caseId',
+    'exhibitId',
+    'fileName',
+    'fileSize',
+    'fileHash',
+    'actor',
+    'custodian',
+    'notes',
+    'prevHash',
+    'blockHash',
+  ];
+
+  const rows = (Array.isArray(blocks) ? blocks : []).map((block) =>
+    headers.map((key) => escapeCsvCell(block?.[key])).join(',')
+  );
+
+  const csv = [headers.join(','), ...rows].join('\n');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  triggerDownload(csv, `evidencechain-ledger-${stamp}.csv`, 'text/csv;charset=utf-8');
+  return csv;
+}
