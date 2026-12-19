@@ -7,6 +7,7 @@ import HexDrawer from './components/HexDrawer.jsx';
 import IntakePanel from './components/IntakePanel.jsx';
 import LedgerPanel from './components/LedgerPanel.jsx';
 import PrintableCertificate from './components/PrintableCertificate.jsx';
+import SpecModal from './components/SpecModal.jsx';
 import StampBadge from './components/StampBadge.jsx';
 import VerifyPanel from './components/VerifyPanel.jsx';
 import { getRoleConfig } from './lib/roles.js';
@@ -32,6 +33,7 @@ export default function App() {
   const [printFocusExhibit, setPrintFocusExhibit] = useState(null);
   const [hexInspection, setHexInspection] = useState(null);
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  const [isSpecOpen, setIsSpecOpen] = useState(false);
   const [jumpBlockRequest, setJumpBlockRequest] = useState(null);
 
   const toastTimerRef = useRef(null);
@@ -85,7 +87,7 @@ export default function App() {
         return;
       }
 
-      if (isPaletteOpen || hexInspection) return;
+      if (isPaletteOpen || hexInspection || isSpecOpen) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       const target = e.target;
@@ -112,7 +114,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPaletteOpen, hexInspection]);
+  }, [isPaletteOpen, hexInspection, isSpecOpen]);
 
   const hydrateLedger = useCallback(
     async (loaderFn) => {
@@ -257,6 +259,7 @@ export default function App() {
           roleId={roleId}
           onRoleChange={handleRoleChange}
           onOpenPalette={() => setIsPaletteOpen(true)}
+          onOpenSpec={() => setIsSpecOpen(true)}
           onResetDemo={handleResetDemo}
           onVerdictChange={setLedgerVerdict}
           onScanTrigger={handleScanTrigger}
@@ -373,6 +376,12 @@ export default function App() {
         onSimulateTamper={handleSimulateTamperFromPalette}
         onResetDemo={handleResetDemo}
         onJumpToBlock={handleJumpToBlock}
+      />
+
+      <SpecModal
+        isOpen={isSpecOpen}
+        onClose={() => setIsSpecOpen(false)}
+        onNavigateTab={setActiveTab}
       />
 
       <footer className="status-footer no-print" aria-label="Workstation status">

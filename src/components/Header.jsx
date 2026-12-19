@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Command, Lock, RotateCcw, ShieldCheck, X } from 'lucide-react';
+import {
+  Command,
+  FileText,
+  Lock,
+  RotateCcw,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { verifyChain } from '../lib/crypto.js';
 import { ROLES } from '../lib/roles.js';
 import AnimatedNumber from './AnimatedNumber.jsx';
@@ -19,6 +26,7 @@ export default function Header({
   roleId,
   onRoleChange,
   onOpenPalette,
+  onOpenSpec,
   onResetDemo,
   onVerdictChange,
   onScanTrigger,
@@ -131,6 +139,18 @@ export default function Header({
                 );
               })}
             </div>
+
+            {onOpenSpec && (
+              <button
+                type="button"
+                className="cmd-k-btn"
+                onClick={onOpenSpec}
+                title="Open System Spec & 30-Second Judge Demo Brief"
+              >
+                <FileText size={12} aria-hidden="true" />
+                <span>[ SPEC / BRIEF ]</span>
+              </button>
+            )}
 
             {onOpenPalette && (
               <button
