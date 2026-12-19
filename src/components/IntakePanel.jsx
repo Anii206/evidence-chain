@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   GENESIS_PREV_HASH,
+  MAX_EVIDENCE_FILE_BYTES,
   computeBlockHash,
   sha256File,
 } from '../lib/crypto.js';
@@ -46,6 +47,7 @@ export default function IntakePanel({
   onNotify,
 }) {
   const fileInputRef = useRef(null);
+  const hashRequestIdRef = useRef(0);
   const roleConfig = getRoleConfig(roleId);
 
   const [isDragging, setIsDragging] = useState(false);
@@ -67,6 +69,18 @@ export default function IntakePanel({
 
   const processFile = async (file) => {
     if (!file) return;
+    if (file.size > MAX_EVIDENCE_FILE_BYTES) {
+      setFileMeta(null);
+      setHashError(
+        `File "${file.name}" (${formatBytes(file.size)}) exceeds the 50 MB client-side hashing limit.`
+      );
+      if (onNotify) onNotify('File rejected: exceeds 50 MB safety limit');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    const reqId = hashRequestIdRef.current + 1;
+    hashRequestIdRef.current = reqId;
     setHashError(null);
     setFormError(null);
     setIsHashing(true);
@@ -75,6 +89,7 @@ export default function IntakePanel({
         sha256File(file),
         file.arrayBuffer(),
       ]);
+      if (reqId !== hashRequestIdRef.current) return;
       const mimeType = file.type || 'application/octet-stream';
       const rawBytes = new Uint8Array(buffer);
       if (onCacheBytes) {
@@ -88,12 +103,15 @@ export default function IntakePanel({
         bytes: rawBytes,
       });
     } catch (err) {
+      if (reqId !== hashRequestIdRef.current) return;
       setFileMeta(null);
       setHashError(
         err instanceof Error ? err.message : 'Failed to compute file SHA-256.'
       );
     } finally {
-      setIsHashing(false);
+      if (reqId === hashRequestIdRef.current) {
+        setIsHashing(false);
+      }
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }

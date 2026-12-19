@@ -110,6 +110,17 @@ export default function LedgerPanel({
     }
   }, [roleConfig.canTransfer]);
 
+  useEffect(() => {
+    if (!showTransferForm) return undefined;
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') {
+        setShowTransferForm(false);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [showTransferForm]);
+
   const exhibits = useMemo(() => {
     const map = new Map();
     for (const block of blocks) {

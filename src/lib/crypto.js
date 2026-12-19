@@ -4,6 +4,33 @@
  */
 
 export const GENESIS_PREV_HASH = '0'.repeat(64);
+export const MAX_EVIDENCE_FILE_BYTES = 50 * 1024 * 1024; // 50 MB guard
+
+/**
+ * Constant-time hex string comparison (case-insensitive) to avoid timing leaks.
+ * @param {string} a
+ * @param {string} b
+ * @returns {boolean}
+ */
+export function timingSafeEqualHex(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') {
+    return false;
+  }
+  const left = a.toLowerCase();
+  const right = b.toLowerCase();
+  const maxLen = Math.max(left.length, right.length);
+  if (maxLen === 0) {
+    return false;
+  }
+
+  let diff = left.length ^ right.length;
+  for (let i = 0; i < maxLen; i += 1) {
+    const ca = i < left.length ? left.charCodeAt(i) : 0;
+    const cb = i < right.length ? right.charCodeAt(i) : 0;
+    diff |= ca ^ cb;
+  }
+  return diff === 0;
+}
 
 function getSubtleCrypto() {
   const subtle = globalThis.crypto?.subtle;
@@ -148,7 +175,7 @@ export async function verifyChain(blocks) {
     }
 
     if (i === 0) {
-      if (block.prevHash !== GENESIS_PREV_HASH) {
+      if (!timingSafeEqualHex(block.prevHash, GENESIS_PREV_HASH)) {
         return {
           valid: false,
           checkedCount: 1,
@@ -156,7 +183,7 @@ export async function verifyChain(blocks) {
           reason: 'Genesis block prevHash must equal 64 zeroes.',
         };
       }
-    } else if (block.prevHash !== blocks[i - 1].blockHash) {
+    } else if (!timingSafeEqualHex(block.prevHash, blocks[i - 1].blockHash)) {
       return {
         valid: false,
         checkedCount: i + 1,
@@ -166,7 +193,10 @@ export async function verifyChain(blocks) {
     }
 
     const expectedHash = await computeBlockHash(block);
-    if (typeof block.blockHash !== 'string' || block.blockHash !== expectedHash) {
+    if (
+      typeof block.blockHash !== 'string' ||
+      !timingSafeEqualHex(block.blockHash, expectedHash)
+    ) {
       return {
         valid: false,
         checkedCount: i + 1,

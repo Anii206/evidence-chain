@@ -11,8 +11,10 @@ import {
 } from 'lucide-react';
 import {
   GENESIS_PREV_HASH,
+  MAX_EVIDENCE_FILE_BYTES,
   computeBlockHash,
   sha256File,
+  timingSafeEqualHex,
 } from '../lib/crypto.js';
 import { getRoleConfig } from '../lib/roles.js';
 import { createOneByteTamperedFile } from '../lib/sampleFiles.js';
@@ -50,6 +52,7 @@ export default function VerifyPanel({
 }) {
   const fileInputRef = useRef(null);
   const sweepTimerRef = useRef(null);
+  const hashRequestIdRef = useRef(0);
   const shouldReduceMotion = useReducedMotion();
   const roleConfig = getRoleConfig(roleId);
 
@@ -124,7 +127,8 @@ export default function VerifyPanel({
     if (!selectedExhibit || !candidateMeta) return null;
     const expected = (selectedExhibit.fileHash || '').toLowerCase();
     const computed = (candidateMeta.hash || '').toLowerCase();
-    const isMatch = expected.length === 64 && expected === computed;
+    const isMatch =
+      expected.length === 64 && timingSafeEqualHex(expected, computed);
 
     let mismatchCount = 0;
     let diffBits = 0;
@@ -163,6 +167,18 @@ export default function VerifyPanel({
 
   const processCandidateFile = async (file) => {
     if (!file) return;
+    if (file.size > MAX_EVIDENCE_FILE_BYTES) {
+      setCandidateMeta(null);
+      setHashError(
+        `Candidate file "${file.name}" exceeds the 50 MB client-side hashing limit.`
+      );
+      if (onNotify) onNotify('File rejected: exceeds 50 MB safety limit');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    const reqId = hashRequestIdRef.current + 1;
+    hashRequestIdRef.current = reqId;
     setHashError(null);
     setLoggedReceipt(null);
     setIsHashing(true);
@@ -171,6 +187,7 @@ export default function VerifyPanel({
         sha256File(file),
         file.arrayBuffer(),
       ]);
+      if (reqId !== hashRequestIdRef.current) return;
       setCandidateMeta({
         name: file.name,
         size: file.size,
@@ -181,12 +198,15 @@ export default function VerifyPanel({
       });
       triggerScanSweep();
     } catch (err) {
+      if (reqId !== hashRequestIdRef.current) return;
       setCandidateMeta(null);
       setHashError(
         err instanceof Error ? err.message : 'Failed to hash candidate file.'
       );
     } finally {
-      setIsHashing(false);
+      if (reqId === hashRequestIdRef.current) {
+        setIsHashing(false);
+      }
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }

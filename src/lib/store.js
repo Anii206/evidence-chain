@@ -9,6 +9,52 @@ export const LEDGER_STORAGE_KEY = 'evidencechain_v1_ledger';
 const DEMO_WITNESS_CONTENT =
   'On 19 Dec 2026 at 08:15 IST, badge #402 entered Storage Room B.';
 
+let storageWarningHandler = null;
+
+/**
+ * Register a callback to surface storage warnings (corruption, QuotaExceededError).
+ * @param {((message: string) => void) | null} handler
+ */
+export function setStorageWarningHandler(handler) {
+  storageWarningHandler = typeof handler === 'function' ? handler : null;
+}
+
+function notifyStorageWarning(message) {
+  if (storageWarningHandler) {
+    storageWarningHandler(message);
+  }
+}
+
+function isValidBlockShape(block) {
+  if (!block || typeof block !== 'object' || Array.isArray(block)) {
+    return false;
+  }
+  const requiredStrings = [
+    'timestamp',
+    'eventType',
+    'caseId',
+    'exhibitId',
+    'fileName',
+    'fileHash',
+    'prevHash',
+    'blockHash',
+  ];
+  for (const key of requiredStrings) {
+    if (typeof block[key] !== 'string') {
+      return false;
+    }
+  }
+  return typeof block.index === 'number' && Number.isFinite(block.index);
+}
+
+function isValidLedgerSchema(data) {
+  return (
+    Array.isArray(data) &&
+    data.length > 0 &&
+    data.every((item) => isValidBlockShape(item))
+  );
+}
+
 async function createDemoSeedBlocks() {
   const fileHash = await sha256String(DEMO_WITNESS_CONTENT);
   const fileSize = new TextEncoder().encode(DEMO_WITNESS_CONTENT).length;
@@ -61,14 +107,27 @@ async function createDemoSeedBlocks() {
 }
 
 /**
- * Persist blocks to localStorage.
+ * Persist blocks to localStorage safely, handling QuotaExceededError or restricted storage.
  * @param {Array<Record<string, unknown>>} blocks
+ * @returns {boolean}
  */
 export function saveLedger(blocks) {
   if (!Array.isArray(blocks)) {
     throw new TypeError('saveLedger expects an array of blocks.');
   }
-  localStorage.setItem(LEDGER_STORAGE_KEY, JSON.stringify(blocks));
+  try {
+    localStorage.setItem(LEDGER_STORAGE_KEY, JSON.stringify(blocks));
+    return true;
+  } catch (err) {
+    const isQuota =
+      err?.name === 'QuotaExceededError' || err?.code === 22;
+    notifyStorageWarning(
+      isQuota
+        ? 'Storage quota exceeded; changes kept in memory only.'
+        : 'Unable to persist ledger to localStorage.'
+    );
+    return false;
+  }
 }
 
 /**
@@ -82,22 +141,34 @@ export async function resetDemoData() {
 }
 
 /**
- * Load ledger from localStorage, or pre-seed demo data on first visit.
+ * Load ledger from localStorage with schema validation, or pre-seed demo data on first visit / corruption.
  * @returns {Promise<Array<Record<string, unknown>>>}
  */
 export async function loadLedger() {
-  const raw = localStorage.getItem(LEDGER_STORAGE_KEY);
+  let raw = null;
+  try {
+    raw = localStorage.getItem(LEDGER_STORAGE_KEY);
+  } catch {
+    notifyStorageWarning('localStorage access blocked; running in memory.');
+    return createDemoSeedBlocks();
+  }
+
   if (!raw) {
     return resetDemoData();
   }
 
   try {
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
+    if (isValidLedgerSchema(parsed)) {
       return parsed;
     }
+    notifyStorageWarning(
+      'Corrupted or invalid vault schema detected in localStorage; restored demo ledger.'
+    );
   } catch {
-    // Fall through to re-seed if stored JSON is corrupted
+    notifyStorageWarning(
+      'Malformed JSON detected in localStorage; restored demo ledger.'
+    );
   }
 
   return resetDemoData();
@@ -110,12 +181,15 @@ function triggerDownload(content, filename, mimeType) {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
+  try {
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /**
@@ -136,8 +210,16 @@ export function exportLedgerJSON(blocks) {
   return json;
 }
 
-function escapeCsvCell(value) {
-  const str = value === null || value === undefined ? '' : String(value);
+/**
+ * Neutralize spreadsheet formula injection (=, +, -, @, \t, \r) and apply RFC-4180 quoting.
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function escapeCsvCell(value) {
+  let str = value === null || value === undefined ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }

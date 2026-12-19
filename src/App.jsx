@@ -17,6 +17,7 @@ import {
   loadLedger,
   resetDemoData,
   saveLedger,
+  setStorageWarningHandler,
 } from './lib/store.js';
 
 export default function App() {
@@ -67,11 +68,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    setStorageWarningHandler(showToast);
     return () => {
+      setStorageWarningHandler(null);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       clearScanTimers();
     };
-  }, [clearScanTimers]);
+  }, [clearScanTimers, showToast]);
 
   // Global keyboard shortcuts: Ctrl+K / Cmd+K Command Palette + [1] [2] [3] [V]
   useEffect(() => {
