@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Header from './components/Header.jsx';
 import IntakePanel from './components/IntakePanel.jsx';
 import StampBadge from './components/StampBadge.jsx';
+import VerifyPanel from './components/VerifyPanel.jsx';
 import { loadLedger, resetDemoData } from './lib/store.js';
 
 export default function App() {
@@ -61,17 +62,7 @@ export default function App() {
         )}
 
         {activeTab === 'verify' && (
-          <section className="panel">
-            <div className="panel-header">
-              <h2 className="panel-title">02 // Exhibit Verification</h2>
-              <StampBadge variant="simulation">MODULE PENDING</StampBadge>
-            </div>
-            <div className="panel-body">
-              <p className="muted" style={{ margin: 0 }}>
-                Exhibit re-hash comparison and tamper-diff inspection will appear here.
-              </p>
-            </div>
-          </section>
+          <VerifyPanel blocks={blocks} onBlockLogged={setBlocks} />
         )}
 
         {activeTab === 'ledger' && (
