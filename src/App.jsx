@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Header from './components/Header.jsx';
 import IntakePanel from './components/IntakePanel.jsx';
+import LedgerPanel from './components/LedgerPanel.jsx';
 import StampBadge from './components/StampBadge.jsx';
 import VerifyPanel from './components/VerifyPanel.jsx';
 import { loadLedger, resetDemoData } from './lib/store.js';
@@ -8,6 +9,7 @@ import { loadLedger, resetDemoData } from './lib/store.js';
 export default function App() {
   const [blocks, setBlocks] = useState([]);
   const [activeTab, setActiveTab] = useState('intake');
+  const [ledgerVerdict, setLedgerVerdict] = useState(null);
   const [loadError, setLoadError] = useState(null);
 
   const hydrateLedger = useCallback(async (loaderFn) => {
@@ -30,6 +32,9 @@ export default function App() {
     hydrateLedger(resetDemoData);
   };
 
+  const brokenIndex =
+    ledgerVerdict && !ledgerVerdict.valid ? ledgerVerdict.brokenIndex : null;
+
   return (
     <div className="dossier-shell">
       <Header
@@ -37,6 +42,7 @@ export default function App() {
         activeTab={activeTab}
         onTabChange={setActiveTab}
         onResetDemo={handleResetDemo}
+        onVerdictChange={setLedgerVerdict}
       />
 
       {loadError && (
@@ -66,19 +72,12 @@ export default function App() {
         )}
 
         {activeTab === 'ledger' && (
-          <section className="panel">
-            <div className="panel-header">
-              <h2 className="panel-title">03 // Full Custody Ledger</h2>
-              <span className="mono muted" style={{ fontSize: '11px' }}>
-                {blocks.length} BLOCK{blocks.length === 1 ? '' : 'S'} RECORDED
-              </span>
-            </div>
-            <div className="panel-body">
-              <p className="muted" style={{ margin: 0 }}>
-                Full custody transfer, tamper-simulation, and JSON/CSV export tools will appear here.
-              </p>
-            </div>
-          </section>
+          <LedgerPanel
+            blocks={blocks}
+            onBlocksChange={setBlocks}
+            onResetDemo={handleResetDemo}
+            brokenIndex={brokenIndex}
+          />
         )}
       </main>
     </div>

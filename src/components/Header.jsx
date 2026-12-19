@@ -14,13 +14,22 @@ export default function Header({
   activeTab,
   onTabChange,
   onResetDemo,
+  onVerdictChange,
 }) {
   const [verdict, setVerdict] = useState(null);
   const [isVerifying, setIsVerifying] = useState(false);
 
+  const updateVerdict = (nextVerdict) => {
+    setVerdict(nextVerdict);
+    if (onVerdictChange) {
+      onVerdictChange(nextVerdict);
+    }
+  };
+
   // Clear stale verification banner whenever the ledger mutates
   useEffect(() => {
-    setVerdict(null);
+    updateVerdict(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blocks]);
 
   const totalExhibits = new Set(
@@ -31,13 +40,13 @@ export default function Header({
     setIsVerifying(true);
     try {
       const result = await verifyChain(blocks);
-      setVerdict({
+      updateVerdict({
         ...result,
         totalBlocks: blocks.length,
         checkedAt: new Date().toISOString(),
       });
     } catch (err) {
-      setVerdict({
+      updateVerdict({
         valid: false,
         checkedCount: 0,
         brokenIndex: 0,
@@ -166,7 +175,7 @@ export default function Header({
               type="button"
               className="btn"
               style={{ padding: '4px 7px' }}
-              onClick={() => setVerdict(null)}
+              onClick={() => updateVerdict(null)}
               aria-label="Dismiss verification banner"
             >
               <X size={12} />
