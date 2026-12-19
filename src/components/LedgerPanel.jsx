@@ -425,6 +425,7 @@ export default function LedgerPanel({
                       ? 'Append a hash-chained custody transfer block'
                       : 'Restricted in COURT AUDITOR read-only mode'
                   }
+                  whileHover={{ y: -1 }}
                   whileTap={{ scale: 0.97 }}
                 >
                   {showTransferForm ? <X size={13} /> : <Plus size={13} />}
@@ -612,6 +613,7 @@ export default function LedgerPanel({
                         type="submit"
                         className="btn btn-primary"
                         disabled={isSubmittingTransfer}
+                        whileHover={{ y: -1 }}
                         whileTap={{ scale: 0.97 }}
                       >
                         {isSubmittingTransfer
@@ -827,7 +829,7 @@ export default function LedgerPanel({
                               ? 'var(--verdict-tampered)'
                               : isScanPass
                                 ? 'var(--verdict-verified)'
-                                : '#333338'
+                                : 'var(--border-subtle)'
                           }
                           strokeWidth="1.5"
                           vectorEffect="non-scaling-stroke"

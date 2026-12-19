@@ -21,10 +21,23 @@ import {
   setStorageWarningHandler,
 } from './lib/store.js';
 
+const THEME_STORAGE_KEY = 'evidencechain_v2_theme';
+
+function readInitialTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch {
+    // Ignore storage access restrictions
+  }
+  return 'dark';
+}
+
 export default function App() {
   const [blocks, setBlocks] = useState([]);
   const [activeTab, setActiveTab] = useState('intake');
   const [roleId, setRoleId] = useState('field_officer');
+  const [theme, setTheme] = useState(readInitialTheme);
   const [ledgerVerdict, setLedgerVerdict] = useState(null);
   const [scanState, setScanState] = useState(null);
   const [loadError, setLoadError] = useState(null);
@@ -208,7 +221,7 @@ export default function App() {
 
       if (limit === 0) return;
 
-      const stepMs = Math.max(55, Math.min(115, Math.floor(340 / limit)));
+      const stepMs = limit > 6 ? Math.max(75, Math.floor(720 / limit)) : 120;
       scanTimerRef.current = setInterval(() => {
         current += 1;
         const done = current >= limit;
@@ -246,6 +259,27 @@ export default function App() {
     setJumpBlockRequest({ index, nonce: Date.now() });
   }, []);
 
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage access restrictions
+    }
+  }, [theme]);
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      showToast(
+        next === 'dark'
+          ? 'Theme: Matte Graphite Workstation'
+          : 'Theme: Soft Warm Stone'
+      );
+      return next;
+    });
+  }, [showToast]);
+
   const brokenIndex =
     ledgerVerdict && !ledgerVerdict.valid ? ledgerVerdict.brokenIndex : null;
 
@@ -258,6 +292,8 @@ export default function App() {
           onTabChange={setActiveTab}
           roleId={roleId}
           onRoleChange={handleRoleChange}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
           onOpenPalette={() => setIsPaletteOpen(true)}
           onOpenSpec={() => setIsSpecOpen(true)}
           onResetDemo={handleResetDemo}
@@ -291,7 +327,7 @@ export default function App() {
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: 'easeOut' }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
               >
                 <IntakePanel
                   blocks={blocks}
@@ -311,7 +347,7 @@ export default function App() {
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: 'easeOut' }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
               >
                 <VerifyPanel
                   blocks={blocks}
@@ -330,7 +366,7 @@ export default function App() {
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: 'easeOut' }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
               >
                 <LedgerPanel
                   blocks={blocks}
@@ -362,6 +398,8 @@ export default function App() {
         blocks={blocks}
         roleId={roleId}
         onSelectRole={handleRoleChange}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
         onNavigateTab={setActiveTab}
         onVerifyFullLedger={() => setVerifySignal((n) => n + 1)}
         onExportJSON={() => {

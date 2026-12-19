@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Binary,
@@ -64,8 +64,23 @@ export default function IntakePanel({
 
   const [receipt, setReceipt] = useState(null);
   const [copiedField, setCopiedField] = useState(null);
+  const [hashFlash, setHashFlash] = useState(false);
 
   const displayedHash = useHashScramble(fileMeta?.hash, 350);
+
+  useEffect(() => {
+    if (!fileMeta?.hash) {
+      setHashFlash(false);
+      return undefined;
+    }
+    setHashFlash(false);
+    const t1 = setTimeout(() => setHashFlash(true), 360);
+    const t2 = setTimeout(() => setHashFlash(false), 760);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [fileMeta?.hash]);
 
   const processFile = async (file) => {
     if (!file) return;
@@ -284,10 +299,31 @@ export default function IntakePanel({
         </div>
       )}
 
-      {/* 60/40 Split */}
-      <div className="intake-grid">
+      {/* 60/40 Split with first-load stagger */}
+      <motion.div
+        className="intake-grid"
+        initial="hidden"
+        animate="visible"
+        variants={{
+          hidden: { opacity: 0 },
+          visible: {
+            opacity: 1,
+            transition: { staggerChildren: 0.05 },
+          },
+        }}
+      >
         {/* Left 60%: Tactile dropzone + 1-click samples + live SHA-256 readout card */}
-        <section className="panel reg-card">
+        <motion.section
+          className="panel reg-card"
+          variants={{
+            hidden: { opacity: 0, y: 10 },
+            visible: {
+              opacity: 1,
+              y: 0,
+              transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
+            },
+          }}
+        >
           <div className="panel-header">
             <h2 className="panel-title">01A // Evidence File Fingerprint</h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -322,7 +358,6 @@ export default function IntakePanel({
               onDrop={handleDrop}
               animate={{
                 scale: isDragging ? 1.008 : 1,
-                borderColor: isDragging ? '#ffffff' : '#333338',
               }}
               transition={{ duration: 0.15, ease: 'easeOut' }}
             >
@@ -393,7 +428,7 @@ export default function IntakePanel({
 
             <div style={{ marginTop: '14px', display: 'grid', gap: '10px' }}>
               <div className="meta-grid">
-                <div className="meta-cell">
+                <div className={`meta-cell ${hashFlash ? 'hash-well-flash' : ''}`}>
                   <div className="meta-label">File Name</div>
                   <div className="meta-value" style={{ fontSize: '12px' }}>
                     {fileMeta ? (
@@ -413,7 +448,7 @@ export default function IntakePanel({
                   </div>
                 </div>
 
-                <div className="meta-cell">
+                <div className={`meta-cell ${hashFlash ? 'hash-well-flash' : ''}`}>
                   <div className="meta-label">Byte Size</div>
                   <div className="meta-value" style={{ fontSize: '12px' }}>
                     {fileMeta ? (
@@ -424,7 +459,7 @@ export default function IntakePanel({
                   </div>
                 </div>
 
-                <div className="meta-cell">
+                <div className={`meta-cell ${hashFlash ? 'hash-well-flash' : ''}`}>
                   <div className="meta-label">MIME Type</div>
                   <div className="meta-value" style={{ fontSize: '12px' }}>
                     {fileMeta ? (
@@ -436,7 +471,7 @@ export default function IntakePanel({
                 </div>
               </div>
 
-              <div className="meta-cell">
+              <div className={`meta-cell ${hashFlash ? 'hash-well-flash' : ''}`}>
                 <div className="meta-label">Live SHA-256 Fingerprint</div>
                 <div
                   className="hash-line"
@@ -455,10 +490,20 @@ export default function IntakePanel({
               </div>
             </div>
           </div>
-        </section>
+        </motion.section>
 
         {/* Right 40%: Case/Exhibit metadata form + Seal button */}
-        <section className="panel reg-card">
+        <motion.section
+          className="panel reg-card"
+          variants={{
+            hidden: { opacity: 0, y: 10 },
+            visible: {
+              opacity: 1,
+              y: 0,
+              transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
+            },
+          }}
+        >
           <div className="panel-header">
             <h2 className="panel-title">01B // Intake Dossier &amp; Seal</h2>
             <span className="mono muted" style={{ fontSize: '11px' }}>
@@ -556,6 +601,7 @@ export default function IntakePanel({
                   type="submit"
                   className="btn btn-primary"
                   disabled={isHashing || isSealing || !roleConfig.canSeal}
+                  whileHover={{ y: -1 }}
                   whileTap={{ scale: 0.97 }}
                 >
                   <Lock size={13} aria-hidden="true" />
@@ -570,8 +616,8 @@ export default function IntakePanel({
               </div>
             </form>
           </div>
-        </section>
-      </div>
+        </motion.section>
+      </motion.div>
 
       <AnimatePresence>
         {receipt && (
@@ -579,10 +625,11 @@ export default function IntakePanel({
             key={receipt.blockHash}
             className="receipt-card reg-card"
             aria-label="Sealed exhibit confirmation receipt"
-            initial={{ opacity: 0, y: 10, scale: 0.99 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8 }}
-            transition={{ duration: 0.22, ease: 'easeOut' }}
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            style={{ overflow: 'hidden' }}
           >
             <div className="panel-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
@@ -618,13 +665,13 @@ export default function IntakePanel({
 
             <div className="panel-body" style={{ display: 'grid', gap: '10px' }}>
               <div className="meta-grid">
-                <div className="meta-cell">
+                <div className={`meta-cell ${hashFlash ? 'hash-well-flash' : ''}`}>
                   <div className="meta-label">Artifact</div>
                   <div className="meta-value" style={{ fontSize: '12px' }}>
                     {receipt.fileName} ({formatBytes(receipt.fileSize)})
                   </div>
                 </div>
-                <div className="meta-cell">
+                <div className={`meta-cell ${hashFlash ? 'hash-well-flash' : ''}`}>
                   <div className="meta-label">Sealing Custodian</div>
                   <div className="meta-value" style={{ fontSize: '12px' }}>
                     {receipt.custodian}

@@ -66,9 +66,9 @@ export default function StampBadge({
     <motion.span
       className={`stamp ${meta.className} ${className}`.trim()}
       initial={{
-        scale: 1.45,
+        scale: 1.5,
         opacity: 0,
-        rotate: meta.rotate - 3.5,
+        rotate: meta.rotate - 5.5,
       }}
       animate={{
         scale: 1,

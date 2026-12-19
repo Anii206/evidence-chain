@@ -5,11 +5,13 @@ import {
   CornerDownLeft,
   Download,
   FileSpreadsheet,
+  Moon,
   Printer,
   RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
+  Sun,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -21,6 +23,8 @@ export default function CommandPalette({
   blocks = [],
   roleId,
   onSelectRole,
+  theme = 'dark',
+  onToggleTheme,
   onNavigateTab,
   onVerifyFullLedger,
   onExportJSON,
@@ -89,6 +93,17 @@ export default function CommandPalette({
         Icon: UserCheck,
         run: () => onSelectRole(r.id),
       })),
+      {
+        id: 'act-toggle-theme',
+        group: 'THEME',
+        title:
+          theme === 'dark'
+            ? 'Switch to Soft Warm Stone Theme'
+            : 'Switch to Matte Graphite Theme',
+        subtitle: 'Toggle balanced Matte Graphite vs low-glare Warm Stone',
+        Icon: theme === 'light' ? Moon : Sun,
+        run: () => onToggleTheme && onToggleTheme(),
+      },
       {
         id: 'act-export-json',
         group: 'EXPORTS',
@@ -173,6 +188,8 @@ export default function CommandPalette({
     blocks,
     query,
     roleConfig.canSimulateTamper,
+    theme,
+    onToggleTheme,
     onExportCSV,
     onExportJSON,
     onJumpToBlock,

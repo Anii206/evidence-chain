@@ -444,7 +444,6 @@ export default function VerifyPanel({
               onDrop={handleDrop}
               animate={{
                 scale: isDragging ? 1.008 : 1,
-                borderColor: isDragging ? '#ffffff' : '#333338',
               }}
               transition={{ duration: 0.15, ease: 'easeOut' }}
             >
@@ -455,6 +454,14 @@ export default function VerifyPanel({
                 onChange={handleFileChange}
                 aria-label="Drop candidate file for integrity verification"
               />
+              {isSweeping && (
+                <motion.div
+                  className="scan-sweep-line"
+                  initial={{ top: '0%' }}
+                  animate={{ top: '100%' }}
+                  transition={{ duration: 0.32, ease: 'linear' }}
+                />
+              )}
               <motion.div
                 animate={{ y: isDragging ? -3 : 0 }}
                 transition={{ duration: 0.15 }}
@@ -591,7 +598,7 @@ export default function VerifyPanel({
                 className="scan-sweep-line"
                 initial={{ top: '0%' }}
                 animate={{ top: '100%' }}
-                transition={{ duration: 0.34, ease: 'linear' }}
+                transition={{ duration: 0.32, ease: 'linear' }}
               />
               <div className="panel-header">
                 <h2 className="panel-title">02C // Verification Verdict</h2>
@@ -649,11 +656,11 @@ export default function VerifyPanel({
                     }
                   : {
                       opacity: 1,
-                      x: [0, -6, 6, -4, 4, 0],
+                      x: [0, -7, 7, -4, 4, 0],
                     }
               }
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.34, ease: 'easeOut' }}
+              transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
             >
               <div className="panel-header">
                 <StampBadge variant={comparison.isMatch ? 'verified' : 'tampered'}>
@@ -752,6 +759,7 @@ export default function VerifyPanel({
                         ? 'Append verification audit block to ledger'
                         : 'Read-only in COURT AUDITOR mode'
                     }
+                    whileHover={{ y: -1 }}
                     whileTap={{ scale: 0.97 }}
                   >
                     {comparison.isMatch ? (

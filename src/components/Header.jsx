@@ -4,8 +4,10 @@ import {
   Command,
   FileText,
   Lock,
+  Moon,
   RotateCcw,
   ShieldCheck,
+  Sun,
   X,
 } from 'lucide-react';
 import { verifyChain } from '../lib/crypto.js';
@@ -19,12 +21,36 @@ export const TABS = [
   { id: 'ledger', label: '03 / LEDGER' },
 ];
 
+const HEADER_BOOT_CONTAINER = {
+  hidden: { opacity: 0 },
+  visible: {
+    opacity: 1,
+    transition: {
+      staggerChildren: 0.05,
+    },
+  },
+};
+
+const HEADER_BOOT_ITEM = {
+  hidden: { opacity: 0, y: -6 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    transition: {
+      duration: 0.24,
+      ease: [0.22, 1, 0.36, 1],
+    },
+  },
+};
+
 export default function Header({
   blocks = [],
   activeTab,
   onTabChange,
   roleId,
   onRoleChange,
+  theme = 'dark',
+  onToggleTheme,
   onOpenPalette,
   onOpenSpec,
   onResetDemo,
@@ -92,13 +118,22 @@ export default function Header({
 
   return (
     <>
-      <header className="dossier-header">
-        <div className="header-top">
+      <motion.header
+        className="dossier-header"
+        variants={HEADER_BOOT_CONTAINER}
+        initial="hidden"
+        animate="visible"
+      >
+        <motion.div className="header-top" variants={HEADER_BOOT_ITEM}>
           <div className="header-brand">
             <h1 className="header-wordmark">
               <Lock size={16} strokeWidth={2.25} aria-hidden="true" />
               <span>EVIDENCECHAIN // FOR01</span>
             </h1>
+            <span className="vault-online-pill" aria-label="Vault status online">
+              <span className="vault-online-dot" aria-hidden="true" />
+              <span>VAULT ONLINE</span>
+            </span>
             <StampBadge variant="simulation" animateSlam={false}>
               SIMULATION — SYNTHETIC DATA ONLY
             </StampBadge>
@@ -139,6 +174,51 @@ export default function Header({
                 );
               })}
             </div>
+
+            {onToggleTheme && (
+              <button
+                type="button"
+                className="cmd-k-btn"
+                onClick={onToggleTheme}
+                aria-label={
+                  theme === 'dark'
+                    ? 'Switch to Soft Warm Stone theme'
+                    : 'Switch to Matte Graphite theme'
+                }
+                title={
+                  theme === 'dark'
+                    ? 'Switch to Soft Warm Stone theme'
+                    : 'Switch to Matte Graphite theme'
+                }
+              >
+                <AnimatePresence mode="wait" initial={false}>
+                  {theme === 'light' ? (
+                    <motion.span
+                      key="icon-moon"
+                      initial={{ rotate: -55, scale: 0.65, opacity: 0 }}
+                      animate={{ rotate: 0, scale: 1, opacity: 1 }}
+                      exit={{ rotate: 55, scale: 0.65, opacity: 0 }}
+                      transition={{ duration: 0.18, ease: 'easeOut' }}
+                      style={{ display: 'inline-flex', alignItems: 'center' }}
+                    >
+                      <Moon size={13} aria-hidden="true" />
+                    </motion.span>
+                  ) : (
+                    <motion.span
+                      key="icon-sun"
+                      initial={{ rotate: -55, scale: 0.65, opacity: 0 }}
+                      animate={{ rotate: 0, scale: 1, opacity: 1 }}
+                      exit={{ rotate: 55, scale: 0.65, opacity: 0 }}
+                      transition={{ duration: 0.18, ease: 'easeOut' }}
+                      style={{ display: 'inline-flex', alignItems: 'center' }}
+                    >
+                      <Sun size={13} aria-hidden="true" />
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+                <span>{theme === 'dark' ? 'STONE' : 'GRAPHITE'}</span>
+              </button>
+            )}
 
             {onOpenSpec && (
               <button
@@ -184,15 +264,16 @@ export default function Header({
               className="btn btn-verify"
               onClick={handleVerifyLedger}
               disabled={isVerifying}
+              whileHover={{ y: -1 }}
               whileTap={{ scale: 0.97 }}
             >
               <ShieldCheck size={14} strokeWidth={2.25} aria-hidden="true" />
               <span>{isVerifying ? 'Verifying...' : 'Verify Full Ledger'}</span>
             </motion.button>
           </div>
-        </div>
+        </motion.div>
 
-        <div className="tab-bar">
+        <motion.div className="tab-bar" variants={HEADER_BOOT_ITEM}>
           <nav className="tab-list" role="tablist" aria-label="Workspace sections">
             {TABS.map((tab) => {
               const isActive = activeTab === tab.id;
@@ -233,8 +314,8 @@ export default function Header({
               <span>Reset Demo</span>
             </button>
           )}
-        </div>
-      </header>
+        </motion.div>
+      </motion.header>
 
       <AnimatePresence mode="wait">
         {verdict && (

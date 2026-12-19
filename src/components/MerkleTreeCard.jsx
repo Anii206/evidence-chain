@@ -245,15 +245,19 @@ export default function MerkleTreeCard({ blocks = [], onNotify }) {
                           key={edge.id}
                           d={d}
                           fill="none"
-                          stroke={edge.dashed ? '#333338' : '#10b981'}
+                          stroke={
+                            edge.dashed
+                              ? 'var(--border-subtle)'
+                              : 'var(--verdict-verified)'
+                          }
                           strokeWidth="1.4"
                           strokeDasharray={edge.dashed ? '4 3' : undefined}
                           initial={{ pathLength: 0, opacity: 0 }}
                           animate={{ pathLength: 1, opacity: 0.85 }}
                           transition={{
-                            duration: 0.28,
+                            duration: 0.3,
                             delay: Math.min(idx * 0.04, 0.24),
-                            ease: 'easeOut',
+                            ease: [0.22, 1, 0.36, 1],
                           }}
                         />
                       );
@@ -281,15 +285,23 @@ export default function MerkleTreeCard({ blocks = [], onNotify }) {
                             width={boxW}
                             height={boxH}
                             rx="2"
-                            fill="#000000"
-                            stroke={node.isRoot ? '#10b981' : '#26262a'}
+                            fill="var(--bg-panel)"
+                            stroke={
+                              node.isRoot
+                                ? 'var(--verdict-verified)'
+                                : 'var(--border-hairline)'
+                            }
                             strokeWidth={node.isRoot ? '1.5' : '1'}
                           />
                           <text
                             x={node.x}
                             y={ry + 14}
                             textAnchor="middle"
-                            fill={node.isRoot ? '#10b981' : '#8a8a93'}
+                            fill={
+                              node.isRoot
+                                ? 'var(--verdict-verified)'
+                                : 'var(--text-muted)'
+                            }
                             fontSize="9"
                             fontWeight="700"
                             fontFamily="JetBrains Mono, monospace"
@@ -301,7 +313,7 @@ export default function MerkleTreeCard({ blocks = [], onNotify }) {
                             x={node.x}
                             y={ry + 29}
                             textAnchor="middle"
-                            fill="#ffffff"
+                            fill="var(--text-primary)"
                             fontSize="10"
                             fontFamily="JetBrains Mono, monospace"
                           >
