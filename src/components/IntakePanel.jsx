@@ -11,14 +11,15 @@ import {
   Upload,
 } from 'lucide-react';
 import {
-  GENESIS_PREV_HASH,
   MAX_EVIDENCE_FILE_BYTES,
-  computeBlockHash,
   sha256File,
 } from '../lib/crypto.js';
+import {
+  INPUT_LIMITS,
+  validateIntakeInput,
+} from '../lib/ledgerActions.js';
 import { getRoleConfig } from '../lib/roles.js';
 import { SAMPLE_FILES, createSampleFile } from '../lib/sampleFiles.js';
-import { saveLedger } from '../lib/store.js';
 import { useHashScramble } from '../lib/useHashScramble.js';
 import StampBadge from './StampBadge.jsx';
 
@@ -40,7 +41,7 @@ function getNextExhibitLabel(blocks) {
 export default function IntakePanel({
   blocks = [],
   roleId = 'field_officer',
-  onBlockSealed,
+  onSealExhibit,
   onCacheBytes,
   onInspectBytes,
   onPrintCertificate,
@@ -48,6 +49,7 @@ export default function IntakePanel({
 }) {
   const fileInputRef = useRef(null);
   const hashRequestIdRef = useRef(0);
+  const sealingMutexRef = useRef(false);
   const roleConfig = getRoleConfig(roleId);
 
   const [isDragging, setIsDragging] = useState(false);
@@ -203,6 +205,7 @@ export default function IntakePanel({
 
   const handleSealSubmit = async (e) => {
     e.preventDefault();
+    if (sealingMutexRef.current) return;
     setFormError(null);
 
     if (!roleConfig.canSeal) {
@@ -218,53 +221,25 @@ export default function IntakePanel({
       );
       return;
     }
-    if (!caseId.trim()) {
-      setFormError('Case ID is required (e.g., CASE-2026-042).');
-      return;
-    }
-    if (!exhibitId.trim()) {
-      setFormError('Exhibit Label is required (e.g., EXH-002).');
-      return;
-    }
-    if (!custodian.trim()) {
-      setFormError('Custodian Name & Role is required.');
+
+    const inputCheck = validateIntakeInput({
+      caseId,
+      exhibitId,
+      custodian,
+      notes,
+    });
+    if (!inputCheck.ok) {
+      setFormError(inputCheck.error);
       return;
     }
 
+    sealingMutexRef.current = true;
     setIsSealing(true);
     try {
-      const prevHash =
-        blocks.length > 0
-          ? blocks[blocks.length - 1].blockHash
-          : GENESIS_PREV_HASH;
-
-      const payload = {
-        index: blocks.length,
-        timestamp: new Date().toISOString(),
-        eventType: 'GENESIS_SEAL',
-        caseId: caseId.trim(),
-        exhibitId: exhibitId.trim(),
-        fileName: fileMeta.name,
-        fileSize: fileMeta.size,
-        mimeType: fileMeta.mimeType,
-        fileHash: fileMeta.hash,
-        actor: custodian.trim(),
-        custodian: custodian.trim(),
-        notes: notes.trim(),
-        prevHash,
-      };
-
-      const blockHash = await computeBlockHash(payload);
-      const sealedBlock = { ...payload, blockHash };
-      const nextBlocks = [...blocks, sealedBlock];
-
-      saveLedger(nextBlocks);
-      if (onBlockSealed) {
-        onBlockSealed(nextBlocks);
-      }
-      if (onNotify) {
-        onNotify(`Sealed ${sealedBlock.exhibitId} at Block #${sealedBlock.index}`);
-      }
+      const sealedBlock = await onSealExhibit({
+        fileMeta,
+        input: inputCheck.values,
+      });
 
       setReceipt(sealedBlock);
       setFileMeta(null);
@@ -277,6 +252,7 @@ export default function IntakePanel({
         err instanceof Error ? err.message : 'Failed to seal exhibit to ledger.'
       );
     } finally {
+      sealingMutexRef.current = false;
       setIsSealing(false);
     }
   };
@@ -523,6 +499,7 @@ export default function IntakePanel({
                     type="text"
                     className="field-input"
                     placeholder="CASE-2026-042"
+                    maxLength={INPUT_LIMITS.caseId}
                     value={caseId}
                     onChange={(e) => setCaseId(e.target.value)}
                   />
@@ -537,6 +514,7 @@ export default function IntakePanel({
                     type="text"
                     className="field-input"
                     placeholder="EXH-002"
+                    maxLength={INPUT_LIMITS.exhibitId}
                     value={exhibitId}
                     onChange={(e) => setExhibitId(e.target.value)}
                   />
@@ -552,6 +530,7 @@ export default function IntakePanel({
                   type="text"
                   className="field-input"
                   placeholder="Det. A. Verma — Lead Intake Officer (Badge #312)"
+                  maxLength={INPUT_LIMITS.custodian}
                   value={custodian}
                   onChange={(e) => setCustodian(e.target.value)}
                 />
@@ -565,6 +544,7 @@ export default function IntakePanel({
                   id="intake-notes"
                   className="field-textarea"
                   placeholder="Acquisition context, source terminal, or condition remarks..."
+                  maxLength={INPUT_LIMITS.notes}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                 />

@@ -15,13 +15,8 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
-import { GENESIS_PREV_HASH, computeBlockHash } from '../lib/crypto.js';
+import { INPUT_LIMITS, validateTransferInput } from '../lib/ledgerActions.js';
 import { getRoleConfig } from '../lib/roles.js';
-import {
-  exportLedgerCSV,
-  exportLedgerJSON,
-  saveLedger,
-} from '../lib/store.js';
 import MerkleTreeCard from './MerkleTreeCard.jsx';
 import StampBadge from './StampBadge.jsx';
 
@@ -71,7 +66,10 @@ function truncateHash(hash) {
 export default function LedgerPanel({
   blocks = [],
   roleId = 'field_officer',
-  onBlocksChange,
+  onLogTransfer,
+  onSimulateTamper,
+  onExportJSON,
+  onExportCSV,
   onResetDemo,
   brokenIndex = null,
   scanState = null,
@@ -81,6 +79,7 @@ export default function LedgerPanel({
 }) {
   const blockRefs = useRef({});
   const focusTimerRef = useRef(null);
+  const transferMutexRef = useRef(false);
   const roleConfig = getRoleConfig(roleId);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -228,97 +227,62 @@ export default function LedgerPanel({
 
   const handleTransferSubmit = async (e) => {
     e.preventDefault();
+    if (transferMutexRef.current) return;
     setTransferError(null);
+
+    if (!roleConfig.canTransfer) {
+      setTransferError(
+        `ROLE RESTRICTED: ${roleConfig.label} cannot log custody transfers.`
+      );
+      return;
+    }
 
     const exhibit = exhibits.find((ex) => ex.key === selectedExhibitKey);
     if (!exhibit) {
       setTransferError('Select a sealed exhibit to transfer.');
       return;
     }
-    if (!fromCustodian.trim()) {
-      setTransferError('From custodian is required.');
-      return;
-    }
-    if (!toCustodian.trim()) {
-      setTransferError('To custodian is required.');
+
+    const inputCheck = validateTransferInput({
+      fromCustodian,
+      toCustodian,
+      notes: transferNotes,
+    });
+    if (!inputCheck.ok) {
+      setTransferError(inputCheck.error);
       return;
     }
 
+    transferMutexRef.current = true;
     setIsSubmittingTransfer(true);
     try {
-      const prevHash =
-        blocks.length > 0
-          ? blocks[blocks.length - 1].blockHash
-          : GENESIS_PREV_HASH;
+      await onLogTransfer({
+        exhibit,
+        input: inputCheck.values,
+      });
 
-      const payload = {
-        index: blocks.length,
-        timestamp: new Date().toISOString(),
-        eventType: 'CUSTODY_TRANSFER',
-        caseId: exhibit.caseId,
-        exhibitId: exhibit.exhibitId,
-        fileName: exhibit.fileName,
-        fileSize: exhibit.fileSize,
-        fileHash: exhibit.fileHash,
-        fromCustodian: fromCustodian.trim(),
-        toCustodian: toCustodian.trim(),
-        actor: toCustodian.trim(),
-        custodian: toCustodian.trim(),
-        notes:
-          transferNotes.trim() ||
-          `Custody transferred from ${fromCustodian.trim()} to ${toCustodian.trim()}.`,
-        prevHash,
-      };
-
-      const blockHash = await computeBlockHash(payload);
-      const nextBlocks = [...blocks, { ...payload, blockHash }];
-
-      saveLedger(nextBlocks);
-      if (onBlocksChange) {
-        onBlocksChange(nextBlocks);
-      }
-
-      setFromCustodian(toCustodian.trim());
+      setFromCustodian(inputCheck.values.toCustodian);
       setToCustodian('');
       setTransferNotes('');
       setShowTransferForm(false);
       setTamperNotice(null);
-      if (onNotify) {
-        onNotify(`Custody transfer logged at Block #${payload.index}`);
-      }
     } catch (err) {
       setTransferError(
         err instanceof Error ? err.message : 'Failed to append transfer block.'
       );
     } finally {
+      transferMutexRef.current = false;
       setIsSubmittingTransfer(false);
     }
   };
 
   const handleSimulateTamper = () => {
-    if (blocks.length === 0) return;
-    const targetIdx = 0;
-    const mutatedBlocks = blocks.map((block, idx) => {
-      if (idx !== targetIdx) return block;
-      const suffix = ' [TAMPERED: unauthorized timestamp/note alteration]';
-      const nextNotes = String(block.notes || '').includes('[TAMPERED:')
-        ? `${block.notes} (2)`
-        : `${block.notes || ''}${suffix}`;
-      return {
-        ...block,
-        notes: nextNotes,
-      };
-    });
-
-    saveLedger(mutatedBlocks);
-    if (onBlocksChange) {
-      onBlocksChange(mutatedBlocks);
-    }
-    setTamperNotice(
-      `Injected unauthorized field edit into Block #${targetIdx} without recomputing blockHash. Click "Verify Full Ledger" in the header (or press V) to detect the break.`
-    );
-    if (onNotify) {
-      onNotify(`Tamper injected at Block #${targetIdx} (hash unchanged)`);
+    if (!roleConfig.canSimulateTamper || blocks.length === 0) return;
+    const executed = onSimulateTamper && onSimulateTamper();
+    if (executed) {
+      setTamperNotice(
+        'Injected unauthorized field edit into Block #0 without recomputing blockHash. Click "Verify Full Ledger" in the header (or press V) to detect the break.'
+      );
     }
   };
 
@@ -331,13 +295,11 @@ export default function LedgerPanel({
   };
 
   const handleExportJSON = () => {
-    exportLedgerJSON(blocks);
-    if (onNotify) onNotify('JSON manifest exported');
+    if (onExportJSON) onExportJSON();
   };
 
   const handleExportCSV = () => {
-    exportLedgerCSV(blocks);
-    if (onNotify) onNotify('CSV custody log exported');
+    if (onExportCSV) onExportCSV();
   };
 
   return (
@@ -544,6 +506,7 @@ export default function LedgerPanel({
                           type="text"
                           className="field-input"
                           placeholder="Current custodian or vault location"
+                          maxLength={INPUT_LIMITS.custodian}
                           value={fromCustodian}
                           onChange={(e) => setFromCustodian(e.target.value)}
                         />
@@ -560,6 +523,7 @@ export default function LedgerPanel({
                           type="text"
                           className="field-input"
                           placeholder="Senior Analyst P. Nair — Lab Bay 02"
+                          maxLength={INPUT_LIMITS.custodian}
                           value={toCustodian}
                           onChange={(e) => setToCustodian(e.target.value)}
                         />
@@ -574,6 +538,7 @@ export default function LedgerPanel({
                           type="text"
                           className="field-input"
                           placeholder="Transferred for forensic timeline extraction"
+                          maxLength={INPUT_LIMITS.notes}
                           value={transferNotes}
                           onChange={(e) => setTransferNotes(e.target.value)}
                         />

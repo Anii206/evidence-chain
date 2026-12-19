@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Command,
@@ -60,6 +60,7 @@ export default function Header({
 }) {
   const [verdict, setVerdict] = useState(null);
   const [isVerifying, setIsVerifying] = useState(false);
+  const verifyingMutexRef = useRef(false);
 
   const updateVerdict = (nextVerdict) => {
     setVerdict(nextVerdict);
@@ -85,6 +86,8 @@ export default function Header({
   ).size;
 
   const handleVerifyLedger = async () => {
+    if (verifyingMutexRef.current) return;
+    verifyingMutexRef.current = true;
     setIsVerifying(true);
     try {
       const result = await verifyChain(blocks);
@@ -112,6 +115,7 @@ export default function Header({
         onScanTrigger(errVerdict);
       }
     } finally {
+      verifyingMutexRef.current = false;
       setIsVerifying(false);
     }
   };

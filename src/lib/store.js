@@ -141,6 +141,24 @@ export async function resetDemoData() {
 }
 
 /**
+ * Parse and validate a serialized localStorage ledger payload.
+ * Returns validated block array or null if malformed/invalid schema.
+ * @param {string | null} raw
+ * @returns {Array<Record<string, unknown>> | null}
+ */
+export function parseValidatedLedger(raw) {
+  if (typeof raw !== 'string' || raw.length === 0) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    return isValidLedgerSchema(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Load ledger from localStorage with schema validation, or pre-seed demo data on first visit / corruption.
  * @returns {Promise<Array<Record<string, unknown>>>}
  */
@@ -157,20 +175,14 @@ export async function loadLedger() {
     return resetDemoData();
   }
 
-  try {
-    const parsed = JSON.parse(raw);
-    if (isValidLedgerSchema(parsed)) {
-      return parsed;
-    }
-    notifyStorageWarning(
-      'Corrupted or invalid vault schema detected in localStorage; restored demo ledger.'
-    );
-  } catch {
-    notifyStorageWarning(
-      'Malformed JSON detected in localStorage; restored demo ledger.'
-    );
+  const valid = parseValidatedLedger(raw);
+  if (valid) {
+    return valid;
   }
 
+  notifyStorageWarning(
+    'Corrupted or invalid vault schema detected in localStorage; restored demo ledger.'
+  );
   return resetDemoData();
 }
 

@@ -10,18 +10,27 @@ import PrintableCertificate from './components/PrintableCertificate.jsx';
 import SpecModal from './components/SpecModal.jsx';
 import StampBadge from './components/StampBadge.jsx';
 import VerifyPanel from './components/VerifyPanel.jsx';
+import {
+  applySimulatedTamper,
+  buildCustodyTransferBlock,
+  buildGenesisSealBlock,
+  buildVerificationBlock,
+} from './lib/ledgerActions.js';
 import { getRoleConfig } from './lib/roles.js';
 import { getBuiltInSampleBytes } from './lib/sampleFiles.js';
 import {
+  LEDGER_STORAGE_KEY,
   exportLedgerCSV,
   exportLedgerJSON,
   loadLedger,
+  parseValidatedLedger,
   resetDemoData,
   saveLedger,
   setStorageWarningHandler,
 } from './lib/store.js';
 
 const THEME_STORAGE_KEY = 'evidencechain_v2_theme';
+const MAX_VISIBLE_TOASTS = 3;
 
 function readInitialTheme() {
   try {
@@ -33,6 +42,18 @@ function readInitialTheme() {
   return 'dark';
 }
 
+function sanitizeBrowserUrl() {
+  if (typeof window === 'undefined') return;
+  try {
+    const { pathname, search, hash } = window.location;
+    if (pathname !== '/' || search !== '' || hash !== '') {
+      window.history.replaceState(null, '', '/');
+    }
+  } catch {
+    // Ignore if history API is restricted
+  }
+}
+
 export default function App() {
   const [blocks, setBlocks] = useState([]);
   const [activeTab, setActiveTab] = useState('intake');
@@ -41,7 +62,7 @@ export default function App() {
   const [ledgerVerdict, setLedgerVerdict] = useState(null);
   const [scanState, setScanState] = useState(null);
   const [loadError, setLoadError] = useState(null);
-  const [toast, setToast] = useState(null);
+  const [toasts, setToasts] = useState([]);
   const [verifySignal, setVerifySignal] = useState(0);
   const [printFocusExhibit, setPrintFocusExhibit] = useState(null);
   const [hexInspection, setHexInspection] = useState(null);
@@ -49,18 +70,55 @@ export default function App() {
   const [isSpecOpen, setIsSpecOpen] = useState(false);
   const [jumpBlockRequest, setJumpBlockRequest] = useState(null);
 
-  const toastTimerRef = useRef(null);
+  const toastTimersRef = useRef(new Map());
+  const toastSeqRef = useRef(0);
   const scanTimerRef = useRef(null);
   const exhibitBytesRef = useRef(new Map());
+  const blocksRef = useRef([]);
+  const hydrateSeqRef = useRef(0);
+  const resetMutexRef = useRef(false);
+  const exportCooldownRef = useRef(0);
+  const tamperCooldownRef = useRef(0);
+
+  useEffect(() => {
+    blocksRef.current = blocks;
+  }, [blocks]);
+
+  // Strict URL Tamper & Route Immunity on mount, popstate, and hashchange
+  useEffect(() => {
+    sanitizeBrowserUrl();
+    const handleRouteChange = () => sanitizeBrowserUrl();
+    window.addEventListener('popstate', handleRouteChange);
+    window.addEventListener('hashchange', handleRouteChange);
+    return () => {
+      window.removeEventListener('popstate', handleRouteChange);
+      window.removeEventListener('hashchange', handleRouteChange);
+    };
+  }, []);
 
   const showToast = useCallback((message) => {
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
-    }
-    setToast({ id: Date.now(), message });
-    toastTimerRef.current = setTimeout(() => {
-      setToast(null);
+    const id = `${Date.now()}-${++toastSeqRef.current}`;
+    setToasts((prev) => {
+      const next = [...prev, { id, message }];
+      if (next.length > MAX_VISIBLE_TOASTS) {
+        const dropped = next.slice(0, next.length - MAX_VISIBLE_TOASTS);
+        for (const item of dropped) {
+          const timer = toastTimersRef.current.get(item.id);
+          if (timer) {
+            clearTimeout(timer);
+            toastTimersRef.current.delete(item.id);
+          }
+        }
+        return next.slice(-MAX_VISIBLE_TOASTS);
+      }
+      return next;
+    });
+
+    const timer = setTimeout(() => {
+      toastTimersRef.current.delete(id);
+      setToasts((prev) => prev.filter((item) => item.id !== id));
     }, 2200);
+    toastTimersRef.current.set(id, timer);
   }, []);
 
   const cacheExhibitBytes = useCallback((fileHash, bytes, mimeType) => {
@@ -84,11 +142,39 @@ export default function App() {
 
   useEffect(() => {
     setStorageWarningHandler(showToast);
+    const timersMap = toastTimersRef.current;
     return () => {
       setStorageWarningHandler(null);
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      for (const timer of timersMap.values()) {
+        clearTimeout(timer);
+      }
+      timersMap.clear();
       clearScanTimers();
     };
+  }, [clearScanTimers, showToast]);
+
+  // Cross-tab localStorage synchronization
+  useEffect(() => {
+    const handleStorageSync = (e) => {
+      if (e.key === THEME_STORAGE_KEY) {
+        if (e.newValue === 'dark' || e.newValue === 'light') {
+          setTheme(e.newValue);
+        }
+        return;
+      }
+      if (e.key !== LEDGER_STORAGE_KEY) return;
+      const valid = parseValidatedLedger(e.newValue);
+      if (valid) {
+        clearScanTimers();
+        setScanState(null);
+        blocksRef.current = valid;
+        setBlocks(valid);
+        showToast('Ledger synced from another tab');
+      }
+    };
+
+    window.addEventListener('storage', handleStorageSync);
+    return () => window.removeEventListener('storage', handleStorageSync);
   }, [clearScanTimers, showToast]);
 
   // Global keyboard shortcuts: Ctrl+K / Cmd+K Command Palette + [1] [2] [3] [V]
@@ -96,6 +182,8 @@ export default function App() {
     const handleKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setIsSpecOpen(false);
+        setHexInspection(null);
         setIsPaletteOpen((prev) => !prev);
         return;
       }
@@ -131,13 +219,17 @@ export default function App() {
 
   const hydrateLedger = useCallback(
     async (loaderFn) => {
+      const seq = ++hydrateSeqRef.current;
       try {
         setLoadError(null);
         clearScanTimers();
         setScanState(null);
         const data = await loaderFn();
+        if (seq !== hydrateSeqRef.current) return;
+        blocksRef.current = data;
         setBlocks(data);
       } catch (err) {
+        if (seq !== hydrateSeqRef.current) return;
         setLoadError(
           err instanceof Error ? err.message : 'Failed to initialize ledger.'
         );
@@ -150,14 +242,90 @@ export default function App() {
     hydrateLedger(loadLedger);
   }, [hydrateLedger]);
 
-  const handleBlocksMutated = useCallback(
+  const commitBlocks = useCallback(
     (nextBlocks) => {
       clearScanTimers();
       setScanState(null);
+      blocksRef.current = nextBlocks;
+      saveLedger(nextBlocks);
       setBlocks(nextBlocks);
     },
     [clearScanTimers]
   );
+
+  const handleSealExhibit = useCallback(
+    async ({ fileMeta, input }) => {
+      const { newBlock, nextBlocks } = await buildGenesisSealBlock({
+        blocks: blocksRef.current,
+        roleId,
+        fileMeta,
+        input,
+      });
+      commitBlocks(nextBlocks);
+      showToast(`Sealed ${newBlock.exhibitId} at Block #${newBlock.index}`);
+      return newBlock;
+    },
+    [commitBlocks, roleId, showToast]
+  );
+
+  const handleAppendTransfer = useCallback(
+    async ({ exhibit, input }) => {
+      const { newBlock, nextBlocks } = await buildCustodyTransferBlock({
+        blocks: blocksRef.current,
+        roleId,
+        exhibit,
+        input,
+      });
+      commitBlocks(nextBlocks);
+      showToast(`Custody transfer logged at Block #${newBlock.index}`);
+      return newBlock;
+    },
+    [commitBlocks, roleId, showToast]
+  );
+
+  const handleAppendVerification = useCallback(
+    async ({ selectedExhibit, candidateMeta, comparison, auditorName }) => {
+      const { newBlock, nextBlocks } = await buildVerificationBlock({
+        blocks: blocksRef.current,
+        roleId,
+        selectedExhibit,
+        candidateMeta,
+        comparison,
+        auditorName,
+      });
+      commitBlocks(nextBlocks);
+      showToast(`${newBlock.eventType} logged at Block #${newBlock.index}`);
+      return newBlock;
+    },
+    [commitBlocks, roleId, showToast]
+  );
+
+  const handleSimulateTamper = useCallback(() => {
+    const now = Date.now();
+    if (now - tamperCooldownRef.current < 200) return false;
+    tamperCooldownRef.current = now;
+
+    try {
+      const mutated = applySimulatedTamper(blocksRef.current, roleId);
+      commitBlocks(mutated);
+      showToast('Tamper injected at Block #0 (hash unchanged)');
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Tamper simulation blocked');
+      return false;
+    }
+  }, [commitBlocks, roleId, showToast]);
+
+  const handleResetDemo = useCallback(async () => {
+    if (resetMutexRef.current) return;
+    resetMutexRef.current = true;
+    try {
+      await hydrateLedger(resetDemoData);
+      showToast('Demo vault restored');
+    } finally {
+      resetMutexRef.current = false;
+    }
+  }, [hydrateLedger, showToast]);
 
   const handleRoleChange = useCallback(
     (nextRoleId) => {
@@ -168,38 +336,34 @@ export default function App() {
     [showToast]
   );
 
-  const handleResetDemo = useCallback(() => {
-    hydrateLedger(resetDemoData);
-    showToast('Demo vault restored');
-  }, [hydrateLedger, showToast]);
+  const handleExportJSON = useCallback(() => {
+    const now = Date.now();
+    if (now - exportCooldownRef.current < 350) return;
+    exportCooldownRef.current = now;
+    exportLedgerJSON(blocksRef.current);
+    showToast('JSON manifest exported');
+  }, [showToast]);
 
-  const handleSimulateTamperFromPalette = useCallback(() => {
-    const cfg = getRoleConfig(roleId);
-    if (!cfg.canSimulateTamper || blocks.length === 0) return;
-    const mutated = blocks.map((b, idx) =>
-      idx === 0
-        ? {
-            ...b,
-            notes: `${b.notes || ''} [TAMPERED: unauthorized alteration]`,
-          }
-        : b
-    );
-    saveLedger(mutated);
-    handleBlocksMutated(mutated);
-    showToast('Tamper injected at Block #0 (hash unchanged)');
-  }, [blocks, handleBlocksMutated, roleId, showToast]);
+  const handleExportCSV = useCallback(() => {
+    const now = Date.now();
+    if (now - exportCooldownRef.current < 350) return;
+    exportCooldownRef.current = now;
+    exportLedgerCSV(blocksRef.current);
+    showToast('CSV custody log exported');
+  }, [showToast]);
 
   const handleScanTrigger = useCallback(
     (verdict) => {
       clearScanTimers();
-      if (!blocks.length) {
+      const currentBlocks = blocksRef.current;
+      if (!currentBlocks.length) {
         setScanState(null);
         return;
       }
 
       const limit = verdict.valid
-        ? blocks.length - 1
-        : Math.min(verdict.brokenIndex ?? 0, blocks.length - 1);
+        ? currentBlocks.length - 1
+        : Math.min(verdict.brokenIndex ?? 0, currentBlocks.length - 1);
 
       let current = 0;
       const runId = Date.now();
@@ -238,7 +402,7 @@ export default function App() {
         }
       }, stepMs);
     },
-    [blocks.length, clearScanTimers, showToast]
+    [clearScanTimers, showToast]
   );
 
   const handlePrintCertificate = useCallback(
@@ -280,6 +444,18 @@ export default function App() {
     });
   }, [showToast]);
 
+  const openPalette = useCallback(() => {
+    setIsSpecOpen(false);
+    setHexInspection(null);
+    setIsPaletteOpen(true);
+  }, []);
+
+  const openSpec = useCallback(() => {
+    setIsPaletteOpen(false);
+    setHexInspection(null);
+    setIsSpecOpen(true);
+  }, []);
+
   const brokenIndex =
     ledgerVerdict && !ledgerVerdict.valid ? ledgerVerdict.brokenIndex : null;
 
@@ -294,8 +470,8 @@ export default function App() {
           onRoleChange={handleRoleChange}
           theme={theme}
           onToggleTheme={handleToggleTheme}
-          onOpenPalette={() => setIsPaletteOpen(true)}
-          onOpenSpec={() => setIsSpecOpen(true)}
+          onOpenPalette={openPalette}
+          onOpenSpec={openSpec}
           onResetDemo={handleResetDemo}
           onVerdictChange={setLedgerVerdict}
           onScanTrigger={handleScanTrigger}
@@ -332,7 +508,7 @@ export default function App() {
                 <IntakePanel
                   blocks={blocks}
                   roleId={roleId}
-                  onBlockSealed={handleBlocksMutated}
+                  onSealExhibit={handleSealExhibit}
                   onCacheBytes={cacheExhibitBytes}
                   onInspectBytes={setHexInspection}
                   onPrintCertificate={handlePrintCertificate}
@@ -352,7 +528,7 @@ export default function App() {
                 <VerifyPanel
                   blocks={blocks}
                   roleId={roleId}
-                  onBlockLogged={handleBlocksMutated}
+                  onLogVerification={handleAppendVerification}
                   getExhibitBytes={getExhibitBytes}
                   onInspectBytes={setHexInspection}
                   onNotify={showToast}
@@ -371,7 +547,10 @@ export default function App() {
                 <LedgerPanel
                   blocks={blocks}
                   roleId={roleId}
-                  onBlocksChange={handleBlocksMutated}
+                  onLogTransfer={handleAppendTransfer}
+                  onSimulateTamper={handleSimulateTamper}
+                  onExportJSON={handleExportJSON}
+                  onExportCSV={handleExportCSV}
                   onResetDemo={handleResetDemo}
                   brokenIndex={brokenIndex}
                   scanState={scanState}
@@ -384,7 +563,7 @@ export default function App() {
           </AnimatePresence>
         </main>
 
-        <CopyToast toast={toast} />
+        <CopyToast toasts={toasts} />
       </div>
 
       <HexDrawer
@@ -402,16 +581,10 @@ export default function App() {
         onToggleTheme={handleToggleTheme}
         onNavigateTab={setActiveTab}
         onVerifyFullLedger={() => setVerifySignal((n) => n + 1)}
-        onExportJSON={() => {
-          exportLedgerJSON(blocks);
-          showToast('JSON manifest exported');
-        }}
-        onExportCSV={() => {
-          exportLedgerCSV(blocks);
-          showToast('CSV custody log exported');
-        }}
+        onExportJSON={handleExportJSON}
+        onExportCSV={handleExportCSV}
         onPrintCertificate={() => handlePrintCertificate(null)}
-        onSimulateTamper={handleSimulateTamperFromPalette}
+        onSimulateTamper={handleSimulateTamper}
         onResetDemo={handleResetDemo}
         onJumpToBlock={handleJumpToBlock}
       />

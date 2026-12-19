@@ -10,15 +10,13 @@ import {
   Upload,
 } from 'lucide-react';
 import {
-  GENESIS_PREV_HASH,
   MAX_EVIDENCE_FILE_BYTES,
-  computeBlockHash,
   sha256File,
   timingSafeEqualHex,
 } from '../lib/crypto.js';
+import { INPUT_LIMITS } from '../lib/ledgerActions.js';
 import { getRoleConfig } from '../lib/roles.js';
 import { createOneByteTamperedFile } from '../lib/sampleFiles.js';
-import { saveLedger } from '../lib/store.js';
 import { useHashScramble } from '../lib/useHashScramble.js';
 import AnimatedNumber from './AnimatedNumber.jsx';
 import StampBadge from './StampBadge.jsx';
@@ -45,7 +43,7 @@ function chunkInto8(items) {
 export default function VerifyPanel({
   blocks = [],
   roleId = 'field_officer',
-  onBlockLogged,
+  onLogVerification,
   getExhibitBytes,
   onInspectBytes,
   onNotify,
@@ -53,6 +51,7 @@ export default function VerifyPanel({
   const fileInputRef = useRef(null);
   const sweepTimerRef = useRef(null);
   const hashRequestIdRef = useRef(0);
+  const loggingMutexRef = useRef(false);
   const shouldReduceMotion = useReducedMotion();
   const roleConfig = getRoleConfig(roleId);
 
@@ -281,51 +280,26 @@ export default function VerifyPanel({
   };
 
   const handleLogVerification = async () => {
+    if (loggingMutexRef.current) return;
     if (!selectedExhibit || !candidateMeta || !comparison) return;
+    if (!roleConfig.canLogVerify) {
+      setHashError(
+        `ROLE RESTRICTED: ${roleConfig.label} cannot log audit blocks.`
+      );
+      return;
+    }
+
+    loggingMutexRef.current = true;
     setIsLogging(true);
     setHashError(null);
     try {
-      const eventType = comparison.isMatch
-        ? 'VERIFICATION_PASS'
-        : 'VERIFICATION_FAIL';
-      const actorLabel =
-        auditorName.trim() || 'Independent Verification Terminal';
-      const prevHash =
-        blocks.length > 0
-          ? blocks[blocks.length - 1].blockHash
-          : GENESIS_PREV_HASH;
-
-      const payload = {
-        index: blocks.length,
-        timestamp: new Date().toISOString(),
-        eventType,
-        caseId: selectedExhibit.caseId,
-        exhibitId: selectedExhibit.exhibitId,
-        fileName: candidateMeta.name,
-        fileSize: candidateMeta.size,
-        fileHash: candidateMeta.hash,
-        expectedFileHash: selectedExhibit.fileHash,
-        sizeDeltaBytes: comparison.sizeDeltaBytes,
-        actor: actorLabel,
-        custodian: actorLabel,
-        notes: comparison.isMatch
-          ? `Integrity check PASSED for ${selectedExhibit.exhibitId} (${candidateMeta.name}); SHA-256 matches sealed record.`
-          : `Integrity check FAILED for ${selectedExhibit.exhibitId} (${candidateMeta.name}); ${comparison.mismatchCount}/64 hex chars mismatched, ${comparison.avalanchePct}% bit avalanche (${comparison.sizeDeltaText}).`,
-        prevHash,
-      };
-
-      const blockHash = await computeBlockHash(payload);
-      const newBlock = { ...payload, blockHash };
-      const nextBlocks = [...blocks, newBlock];
-
-      saveLedger(nextBlocks);
-      if (onBlockLogged) {
-        onBlockLogged(nextBlocks);
-      }
+      const newBlock = await onLogVerification({
+        selectedExhibit,
+        candidateMeta,
+        comparison,
+        auditorName,
+      });
       setLoggedReceipt(newBlock);
-      if (onNotify) {
-        onNotify(`${eventType} logged at Block #${newBlock.index}`);
-      }
     } catch (err) {
       setHashError(
         err instanceof Error
@@ -333,6 +307,7 @@ export default function VerifyPanel({
           : 'Failed to record verification event.'
       );
     } finally {
+      loggingMutexRef.current = false;
       setIsLogging(false);
     }
   };
@@ -534,6 +509,7 @@ export default function VerifyPanel({
                 type="text"
                 className="field-input"
                 placeholder="Independent Verification Terminal"
+                maxLength={INPUT_LIMITS.auditor}
                 value={auditorName}
                 onChange={(e) => setAuditorName(e.target.value)}
               />
