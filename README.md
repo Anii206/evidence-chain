@@ -1,7 +1,7 @@
 ﻿# EvidenceChain (`FOR01`)
 
 **Tamper-Evident Digital Evidence Vault & Cryptographic Custody Ledger**  
-Built for **DECODEP HackDay 2.0** · **Live Demo URL:** `[Add Vercel Link Here]`
+Built for **DECODEP HackDay 2.0** · **Live Demo URL:** [https://evidence-chain-psi.vercel.app/](https://evidence-chain-psi.vercel.app/)
 
 > **Synthetic Data Disclaimer:** Simulation prototype using synthetic/fictional demo cases, badges, and sample artifacts only (`CASE-2026-041` / `EXH-001`). No real PII, case records, or server storage are used.
 
@@ -17,6 +17,19 @@ Built for **DECODEP HackDay 2.0** · **Live Demo URL:** `[Add Vercel Link Here]`
    Expand **Merkle Root Proof** to inspect the live Case Merkle Tree, click **Simulate Tamper** to mutate Block `#0` without updating its `blockHash`, then click **Verify Full Ledger** (or press `V`) to watch the sequential chain scan halt at Block `#0` in crimson.
 
 *(Tip: Click **`[ SPEC / BRIEF ]`** in the header or press **`Ctrl+K`** anytime for quick commands, role switching, and hash search.)*
+
+---
+
+## Interface Preview
+
+### 01 / Crypto Intake & Live SHA-256 Fingerprinting
+![Crypto Intake](docs/intake.png)
+
+### 02 / 1-Byte Tamper Avalanche & Hex Diff Inspector
+![Tamper Verification](docs/verify.png)
+
+### 03 / Merkle Root Proof, Chain Map & Custody Ledger
+![Immutable Custody Ledger](docs/ledger.png)
 
 ---
 
