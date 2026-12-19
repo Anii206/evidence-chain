@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronDown, ChevronRight, Copy, GitFork } from 'lucide-react';
 import { buildMerkleTree } from '../lib/crypto.js';
+import { getUniqueExhibits } from '../lib/ledgerActions.js';
 import StampBadge from './StampBadge.jsx';
 
 function shortHash(hash) {
@@ -14,33 +15,7 @@ export default function MerkleTreeCard({ blocks = [], onNotify }) {
   const [tree, setTree] = useState({ root: null, leafCount: 0, levels: [] });
   const [copiedRoot, setCopiedRoot] = useState(false);
 
-  // Extract unique exhibits (authoritative fileHash per caseId + exhibitId)
-  const exhibitLeaves = useMemo(() => {
-    const map = new Map();
-    for (const block of blocks) {
-      const key = `${block.caseId || ''}::${block.exhibitId || ''}`;
-      if (!map.has(key)) {
-        map.set(key, {
-          key,
-          exhibitId: block.exhibitId,
-          caseId: block.caseId,
-          fileHash: block.fileHash,
-        });
-      } else if (
-        block.eventType === 'GENESIS_SEAL' &&
-        map.get(key).eventType !== 'GENESIS_SEAL'
-      ) {
-        map.set(key, {
-          key,
-          exhibitId: block.exhibitId,
-          caseId: block.caseId,
-          fileHash: block.fileHash,
-          eventType: block.eventType,
-        });
-      }
-    }
-    return Array.from(map.values());
-  }, [blocks]);
+  const exhibitLeaves = useMemo(() => getUniqueExhibits(blocks), [blocks]);
 
   const leafSignature = useMemo(
     () => exhibitLeaves.map((l) => l.fileHash).join('|'),

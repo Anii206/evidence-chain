@@ -14,7 +14,7 @@ import {
   sha256File,
   timingSafeEqualHex,
 } from '../lib/crypto.js';
-import { INPUT_LIMITS } from '../lib/ledgerActions.js';
+import { INPUT_LIMITS, getUniqueExhibits } from '../lib/ledgerActions.js';
 import { getRoleConfig } from '../lib/roles.js';
 import { createOneByteTamperedFile } from '../lib/sampleFiles.js';
 import { useHashScramble } from '../lib/useHashScramble.js';
@@ -55,21 +55,7 @@ export default function VerifyPanel({
   const shouldReduceMotion = useReducedMotion();
   const roleConfig = getRoleConfig(roleId);
 
-  const sealedExhibits = useMemo(() => {
-    const map = new Map();
-    for (const block of blocks) {
-      const key = `${block.caseId || ''}::${block.exhibitId || ''}`;
-      if (!map.has(key)) {
-        map.set(key, { key, ...block });
-      } else if (
-        block.eventType === 'GENESIS_SEAL' &&
-        map.get(key).eventType !== 'GENESIS_SEAL'
-      ) {
-        map.set(key, { key, ...block });
-      }
-    }
-    return Array.from(map.values());
-  }, [blocks]);
+  const sealedExhibits = useMemo(() => getUniqueExhibits(blocks), [blocks]);
 
   const [selectedKey, setSelectedKey] = useState('');
   const [isDragging, setIsDragging] = useState(false);
@@ -88,6 +74,12 @@ export default function VerifyPanel({
       if (sweepTimerRef.current) clearTimeout(sweepTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (loggedReceipt && blocks.length <= loggedReceipt.index) {
+      setLoggedReceipt(null);
+    }
+  }, [blocks.length, loggedReceipt]);
 
   useEffect(() => {
     if (sealedExhibits.length === 0) {

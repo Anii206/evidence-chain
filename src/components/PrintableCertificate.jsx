@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { buildMerkleTree } from '../lib/crypto.js';
+import { getUniqueExhibits } from '../lib/ledgerActions.js';
 
 export default function PrintableCertificate({
   blocks = [],
@@ -18,16 +19,10 @@ export default function PrintableCertificate({
       : blocks;
   }, [blocks, focusExhibit]);
 
-  const exhibitDigests = useMemo(() => {
-    const map = new Map();
-    for (const b of blocks) {
-      const key = `${b.caseId || ''}::${b.exhibitId || ''}`;
-      if (!map.has(key) || b.eventType === 'GENESIS_SEAL') {
-        map.set(key, b.fileHash);
-      }
-    }
-    return Array.from(map.values()).filter(Boolean);
-  }, [blocks]);
+  const exhibitDigests = useMemo(
+    () => getUniqueExhibits(blocks).map((ex) => ex.fileHash).filter(Boolean),
+    [blocks]
+  );
 
   useEffect(() => {
     let cancelled = false;

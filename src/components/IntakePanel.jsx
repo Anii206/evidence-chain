@@ -84,6 +84,12 @@ export default function IntakePanel({
     };
   }, [fileMeta?.hash]);
 
+  useEffect(() => {
+    if (receipt && blocks.length <= receipt.index) {
+      setReceipt(null);
+    }
+  }, [blocks.length, receipt]);
+
   const processFile = async (file) => {
     if (!file) return;
     if (file.size > MAX_EVIDENCE_FILE_BYTES) {

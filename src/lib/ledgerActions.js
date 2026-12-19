@@ -292,3 +292,30 @@ export function applySimulatedTamper(blocks, roleId) {
     };
   });
 }
+
+/**
+ * Extract unique exhibits keyed by caseId::exhibitId, preferring GENESIS_SEAL
+ * as the authoritative sealed artifact record while tracking latestCustodian.
+ * @param {Array<Record<string, unknown>>} blocks
+ */
+export function getUniqueExhibits(blocks = []) {
+  const map = new Map();
+  for (const block of Array.isArray(blocks) ? blocks : []) {
+    const key = `${block.caseId || ''}::${block.exhibitId || ''}`;
+    const latestCustodian =
+      block.toCustodian || block.custodian || block.actor || '';
+    const existing = map.get(key);
+
+    if (!existing) {
+      map.set(key, { key, ...block, latestCustodian });
+    } else if (
+      block.eventType === 'GENESIS_SEAL' &&
+      existing.eventType !== 'GENESIS_SEAL'
+    ) {
+      map.set(key, { key, ...block, latestCustodian });
+    } else {
+      map.set(key, { ...existing, latestCustodian });
+    }
+  }
+  return Array.from(map.values());
+}

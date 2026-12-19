@@ -15,7 +15,11 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
-import { INPUT_LIMITS, validateTransferInput } from '../lib/ledgerActions.js';
+import {
+  INPUT_LIMITS,
+  getUniqueExhibits,
+  validateTransferInput,
+} from '../lib/ledgerActions.js';
 import { getRoleConfig } from '../lib/roles.js';
 import MerkleTreeCard from './MerkleTreeCard.jsx';
 import StampBadge from './StampBadge.jsx';
@@ -120,24 +124,17 @@ export default function LedgerPanel({
     return () => window.removeEventListener('keydown', handleEsc);
   }, [showTransferForm]);
 
-  const exhibits = useMemo(() => {
-    const map = new Map();
-    for (const block of blocks) {
-      const key = `${block.caseId || ''}::${block.exhibitId || ''}`;
-      const existing = map.get(key);
-      map.set(key, {
-        key,
-        caseId: block.caseId,
-        exhibitId: block.exhibitId,
-        fileName: existing?.fileName || block.fileName,
-        fileSize: existing?.fileSize ?? block.fileSize,
-        fileHash: existing?.fileHash || block.fileHash,
-        latestCustodian:
-          block.toCustodian || block.custodian || block.actor || '',
-      });
+  useEffect(() => {
+    if (
+      tamperNotice &&
+      blocks.length > 0 &&
+      !String(blocks[0]?.notes || '').includes('[TAMPERED:')
+    ) {
+      setTamperNotice(null);
     }
-    return Array.from(map.values());
-  }, [blocks]);
+  }, [blocks, tamperNotice]);
+
+  const exhibits = useMemo(() => getUniqueExhibits(blocks), [blocks]);
 
   useEffect(() => {
     if (exhibits.length === 0) {
