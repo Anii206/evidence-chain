@@ -1000,3 +1000,271 @@ h3 {
   background-color: var(--verdict-verified);
   margin-right: 7px;
 }
+
+/* 1-Click Sample Pills */
+.sample-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.sample-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: 2px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 130ms ease, color 130ms ease, background-color 130ms ease;
+}
+
+.sample-pill:hover:not(:disabled) {
+  border-color: var(--border-hover);
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.sample-pill--intact:hover:not(:disabled) {
+  border-color: var(--verdict-verified);
+  color: var(--verdict-verified);
+}
+
+.sample-pill--tampered:hover:not(:disabled) {
+  border-color: var(--verdict-tampered);
+  color: var(--verdict-tampered);
+}
+
+.sample-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Hash Avalanche Telemetry & 8-char Chunks */
+.avalanche-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+}
+
+.avalanche-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+
+.avalanche-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.avalanche-track {
+  width: 96px;
+  height: 5px;
+  background-color: var(--bg-hover);
+  border: 1px solid var(--border-hairline);
+  overflow: hidden;
+}
+
+.avalanche-fill {
+  height: 100%;
+  background-color: var(--verdict-tampered);
+}
+
+.hash-chunks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.hash-chunk {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 5px;
+  background-color: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border-hairline);
+  border-radius: 2px;
+}
+
+.hash-char-chip-mismatch {
+  display: inline-block;
+  padding: 0 2px;
+  margin: 0 0.5px;
+  color: #ffffff;
+  background-color: rgba(239, 68, 68, 0.85);
+  border-radius: 1px;
+  font-weight: 700;
+}
+
+/* Horizontal Scrollable Cryptographic Chain Map */
+.chain-map-scroll {
+  overflow-x: auto;
+  padding: 4px 2px 8px;
+}
+
+.chain-map-strip {
+  display: inline-flex;
+  align-items: center;
+  min-width: 100%;
+}
+
+.chain-map-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: 2px;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.chain-map-node:hover {
+  border-color: var(--text-primary);
+  background-color: var(--bg-hover);
+}
+
+.chain-map-node--pass {
+  border-color: var(--verdict-verified);
+  background-color: var(--verdict-verified-bg);
+}
+
+.chain-map-node--fail {
+  border-color: var(--verdict-tampered);
+  background-color: var(--verdict-tampered-bg);
+}
+
+.chain-map-link {
+  position: relative;
+  width: 28px;
+  height: 2px;
+  background-color: var(--border-hover);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.chain-map-link-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+}
+
+.timeline-item--focused {
+  border-color: var(--text-primary);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45);
+}
+
+/* Printable Chain-of-Custody Certificate */
+.print-only {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #000000 !important;
+    font-size: 11pt;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+    padding: 18px;
+    color: #000000;
+    background: #ffffff;
+  }
+
+  .print-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    border-bottom: 2px solid #000000;
+    padding-bottom: 12px;
+    margin-bottom: 16px;
+  }
+
+  .print-title {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 16pt;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+
+  .print-meta {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin-bottom: 16px;
+    border: 1px solid #000000;
+    padding: 10px;
+    font-family: var(--font-mono);
+    font-size: 9pt;
+  }
+
+  .print-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--font-mono);
+    font-size: 8.5pt;
+  }
+
+  .print-table th,
+  .print-table td {
+    border: 1px solid #222222;
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: top;
+    word-break: break-all;
+  }
+
+  .print-table th {
+    background-color: #f4f4f5 !important;
+    text-transform: uppercase;
+  }
+
+  .print-footer {
+    margin-top: 18px;
+    padding-top: 10px;
+    border-top: 1px solid #444444;
+    font-family: var(--font-mono);
+    font-size: 8.5pt;
+    display: flex;
+    justify-content: space-between;
+  }
+}

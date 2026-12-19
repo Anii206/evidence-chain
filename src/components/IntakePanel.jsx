@@ -5,6 +5,7 @@ import {
   Copy,
   FileText,
   Lock,
+  Printer,
   ShieldAlert,
   Upload,
 } from 'lucide-react';
@@ -13,6 +14,7 @@ import {
   computeBlockHash,
   sha256File,
 } from '../lib/crypto.js';
+import { SAMPLE_FILES, createSampleFile } from '../lib/sampleFiles.js';
 import { saveLedger } from '../lib/store.js';
 import { useHashScramble } from '../lib/useHashScramble.js';
 import StampBadge from './StampBadge.jsx';
@@ -26,7 +28,19 @@ function formatBytes(bytes) {
   return `${mb.toFixed(2)} MB (${bytes.toLocaleString()} B)`;
 }
 
-export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
+function getNextExhibitLabel(blocks) {
+  const uniqueExhibits = new Set(blocks.map((b) => b.exhibitId).filter(Boolean));
+  const nextNum = uniqueExhibits.size + 1;
+  return `EXH-${String(nextNum).padStart(3, '0')}`;
+}
+
+export default function IntakePanel({
+  blocks = [],
+  onBlockSealed,
+  onCacheBytes,
+  onPrintCertificate,
+  onNotify,
+}) {
   const fileInputRef = useRef(null);
 
   const [isDragging, setIsDragging] = useState(false);
@@ -52,11 +66,18 @@ export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
     setFormError(null);
     setIsHashing(true);
     try {
-      const digest = await sha256File(file);
+      const [digest, buffer] = await Promise.all([
+        sha256File(file),
+        file.arrayBuffer(),
+      ]);
+      const mimeType = file.type || 'application/octet-stream';
+      if (onCacheBytes) {
+        onCacheBytes(digest, new Uint8Array(buffer), mimeType);
+      }
       setFileMeta({
         name: file.name,
         size: file.size,
-        mimeType: file.type || 'application/octet-stream',
+        mimeType,
         hash: digest,
       });
     } catch (err) {
@@ -69,6 +90,22 @@ export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
+    }
+  };
+
+  const handleLoadSample = async (sampleKey) => {
+    const spec = SAMPLE_FILES[sampleKey];
+    if (!spec) return;
+    const file = createSampleFile(sampleKey);
+    await processFile(file);
+
+    setCaseId((prev) => prev || spec.suggestedCaseId);
+    setExhibitId((prev) => prev || getNextExhibitLabel(blocks));
+    setCustodian((prev) => prev || spec.suggestedCustodian);
+    setNotes((prev) => prev || spec.suggestedNotes);
+
+    if (onNotify) {
+      onNotify(`Loaded sample: ${spec.fileName}`);
     }
   };
 
@@ -178,6 +215,9 @@ export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
       if (onBlockSealed) {
         onBlockSealed(nextBlocks);
       }
+      if (onNotify) {
+        onNotify(`Sealed ${sealedBlock.exhibitId} at Block #${sealedBlock.index}`);
+      }
 
       setReceipt(sealedBlock);
       setFileMeta(null);
@@ -200,7 +240,7 @@ export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
 
       {/* 60/40 Split */}
       <div className="intake-grid">
-        {/* Left 60%: Tactile dropzone + live SHA-256 readout card */}
+        {/* Left 60%: Tactile dropzone + 1-click samples + live SHA-256 readout card */}
         <section className="panel reg-card">
           <div className="panel-header">
             <h2 className="panel-title">01A // Evidence File Fingerprint</h2>
@@ -245,6 +285,26 @@ export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
                 Crypto API — zero server upload.
               </div>
             </motion.div>
+
+            {/* 1-Click Sample Loaders */}
+            <div className="sample-pills" aria-label="Quick-load sample files">
+              <button
+                type="button"
+                className="sample-pill"
+                onClick={() => handleLoadSample('witness')}
+                disabled={isHashing}
+              >
+                + Load Sample: witness_statement_01.txt
+              </button>
+              <button
+                type="button"
+                className="sample-pill"
+                onClick={() => handleLoadSample('serverLog')}
+                disabled={isHashing}
+              >
+                + Load Sample: server_access_excerpt.csv
+              </button>
+            </div>
 
             {hashError && (
               <div
@@ -455,16 +515,35 @@ export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
             transition={{ duration: 0.22, ease: 'easeOut' }}
           >
             <div className="panel-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                 <StampBadge variant="sealed">SEALED</StampBadge>
                 <span className="mono" style={{ fontSize: '12px', fontWeight: 600 }}>
                   BLOCK #{String(receipt.index).padStart(2, '0')} // {receipt.caseId} /{' '}
                   {receipt.exhibitId}
                 </span>
               </div>
-              <span className="mono muted" style={{ fontSize: '11px' }}>
-                {receipt.timestamp}
-              </span>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <span className="mono muted" style={{ fontSize: '11px' }}>
+                  {receipt.timestamp}
+                </span>
+                {onPrintCertificate && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '5px 9px', fontSize: '10px' }}
+                    onClick={() =>
+                      onPrintCertificate({
+                        caseId: receipt.caseId,
+                        exhibitId: receipt.exhibitId,
+                      })
+                    }
+                  >
+                    <Printer size={12} aria-hidden="true" />
+                    <span>Print / Save PDF Certificate</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="panel-body" style={{ display: 'grid', gap: '10px' }}>

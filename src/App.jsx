@@ -4,8 +4,10 @@ import CopyToast from './components/CopyToast.jsx';
 import Header from './components/Header.jsx';
 import IntakePanel from './components/IntakePanel.jsx';
 import LedgerPanel from './components/LedgerPanel.jsx';
+import PrintableCertificate from './components/PrintableCertificate.jsx';
 import StampBadge from './components/StampBadge.jsx';
 import VerifyPanel from './components/VerifyPanel.jsx';
+import { getBuiltInSampleBytes } from './lib/sampleFiles.js';
 import { loadLedger, resetDemoData } from './lib/store.js';
 
 export default function App() {
@@ -15,9 +17,12 @@ export default function App() {
   const [scanState, setScanState] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [toast, setToast] = useState(null);
+  const [verifySignal, setVerifySignal] = useState(0);
+  const [printFocusExhibit, setPrintFocusExhibit] = useState(null);
 
   const toastTimerRef = useRef(null);
   const scanTimerRef = useRef(null);
+  const exhibitBytesRef = useRef(new Map());
 
   const showToast = useCallback((message) => {
     if (toastTimerRef.current) {
@@ -26,7 +31,19 @@ export default function App() {
     setToast({ id: Date.now(), message });
     toastTimerRef.current = setTimeout(() => {
       setToast(null);
-    }, 2100);
+    }, 2200);
+  }, []);
+
+  const cacheExhibitBytes = useCallback((fileHash, bytes, mimeType) => {
+    if (!fileHash || !bytes) return;
+    exhibitBytesRef.current.set(fileHash, { bytes, mimeType });
+  }, []);
+
+  const getExhibitBytes = useCallback((exhibit) => {
+    if (!exhibit) return null;
+    const cached = exhibitBytesRef.current.get(exhibit.fileHash);
+    if (cached) return cached;
+    return getBuiltInSampleBytes(exhibit.fileName);
   }, []);
 
   const clearScanTimers = useCallback(() => {
@@ -42,6 +59,36 @@ export default function App() {
       clearScanTimers();
     };
   }, [clearScanTimers]);
+
+  // Global keyboard shortcuts: [1] Intake, [2] Verify, [3] Ledger, [V] Verify Chain
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target;
+      const tag = target?.tagName;
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+
+      if (e.key === '1') {
+        setActiveTab('intake');
+      } else if (e.key === '2') {
+        setActiveTab('verify');
+      } else if (e.key === '3') {
+        setActiveTab('ledger');
+      } else if (e.key === 'v' || e.key === 'V') {
+        setVerifySignal((n) => n + 1);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const hydrateLedger = useCallback(
     async (loaderFn) => {
@@ -102,6 +149,12 @@ export default function App() {
         finished: limit === 0,
       });
 
+      showToast(
+        verdict.valid
+          ? `Chain intact (${verdict.checkedCount}/${verdict.totalBlocks} blocks)`
+          : `Chain broken at Block #${verdict.brokenIndex ?? 0}`
+      );
+
       if (limit === 0) return;
 
       const stepMs = Math.max(55, Math.min(115, Math.floor(340 / limit)));
@@ -121,7 +174,20 @@ export default function App() {
         }
       }, stepMs);
     },
-    [blocks.length, clearScanTimers]
+    [blocks.length, clearScanTimers, showToast]
+  );
+
+  const handlePrintCertificate = useCallback(
+    (focusExhibit = null) => {
+      setPrintFocusExhibit(focusExhibit);
+      showToast('Preparing forensic Chain-of-Custody PDF');
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          window.print();
+        }, 60);
+      });
+    },
+    [showToast]
   );
 
   const brokenIndex =
@@ -129,7 +195,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="dossier-shell">
+      <div className="dossier-shell no-print">
         <Header
           blocks={blocks}
           activeTab={activeTab}
@@ -137,6 +203,7 @@ export default function App() {
           onResetDemo={handleResetDemo}
           onVerdictChange={setLedgerVerdict}
           onScanTrigger={handleScanTrigger}
+          verifySignal={verifySignal}
         />
 
         {loadError && (
@@ -169,6 +236,8 @@ export default function App() {
                 <IntakePanel
                   blocks={blocks}
                   onBlockSealed={handleBlocksMutated}
+                  onCacheBytes={cacheExhibitBytes}
+                  onPrintCertificate={handlePrintCertificate}
                   onNotify={showToast}
                 />
               </motion.div>
@@ -185,6 +254,7 @@ export default function App() {
                 <VerifyPanel
                   blocks={blocks}
                   onBlockLogged={handleBlocksMutated}
+                  getExhibitBytes={getExhibitBytes}
                   onNotify={showToast}
                 />
               </motion.div>
@@ -204,6 +274,7 @@ export default function App() {
                   onResetDemo={handleResetDemo}
                   brokenIndex={brokenIndex}
                   scanState={scanState}
+                  onPrintCertificate={() => handlePrintCertificate(null)}
                   onNotify={showToast}
                 />
               </motion.div>
@@ -214,7 +285,7 @@ export default function App() {
         <CopyToast toast={toast} />
       </div>
 
-      <footer className="status-footer" aria-label="Workstation status">
+      <footer className="status-footer no-print" aria-label="Workstation status">
         <div className="status-footer-inner">
           <div>
             <span className="status-dot" aria-hidden="true" />
@@ -223,9 +294,15 @@ export default function App() {
               MODE: SIMULATION
             </span>
           </div>
-          <span>LEDGER BLOCKS: {blocks.length}</span>
+          <span>[1] INTAKE  [2] VERIFY  [3] LEDGER  [V] VERIFY CHAIN</span>
         </div>
       </footer>
+
+      <PrintableCertificate
+        blocks={blocks}
+        focusExhibit={printFocusExhibit}
+        verdict={ledgerVerdict}
+      />
     </MotionConfig>
   );
 }

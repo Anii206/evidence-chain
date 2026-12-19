@@ -13,9 +13,12 @@ import {
   computeBlockHash,
   sha256File,
 } from '../lib/crypto.js';
+import { createOneByteTamperedFile } from '../lib/sampleFiles.js';
 import { saveLedger } from '../lib/store.js';
 import { useHashScramble } from '../lib/useHashScramble.js';
 import StampBadge from './StampBadge.jsx';
+
+const NIBBLE_POPCOUNT = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4];
 
 function formatSizeDelta(candidateSize, expectedSize) {
   if (typeof candidateSize !== 'number' || typeof expectedSize !== 'number') {
@@ -26,7 +29,20 @@ function formatSizeDelta(candidateSize, expectedSize) {
   return `${delta > 0 ? '+' : ''}${delta} bytes (${candidateSize.toLocaleString()} vs ${expectedSize.toLocaleString()} bytes)`;
 }
 
-export default function VerifyPanel({ blocks = [], onBlockLogged, onNotify }) {
+function chunkInto8(items) {
+  const chunks = [];
+  for (let i = 0; i < items.length; i += 8) {
+    chunks.push(items.slice(i, i + 8));
+  }
+  return chunks;
+}
+
+export default function VerifyPanel({
+  blocks = [],
+  onBlockLogged,
+  getExhibitBytes,
+  onNotify,
+}) {
   const fileInputRef = useRef(null);
   const sweepTimerRef = useRef(null);
   const shouldReduceMotion = useReducedMotion();
@@ -81,6 +97,11 @@ export default function VerifyPanel({ blocks = [], onBlockLogged, onNotify }) {
     [sealedExhibits, selectedKey]
   );
 
+  const cachedExhibitData = useMemo(() => {
+    if (!selectedExhibit || !getExhibitBytes) return null;
+    return getExhibitBytes(selectedExhibit);
+  }, [selectedExhibit, getExhibitBytes]);
+
   const triggerScanSweep = () => {
     if (sweepTimerRef.current) clearTimeout(sweepTimerRef.current);
     if (shouldReduceMotion) {
@@ -100,18 +121,32 @@ export default function VerifyPanel({ blocks = [], onBlockLogged, onNotify }) {
     const isMatch = expected.length === 64 && expected === computed;
 
     let mismatchCount = 0;
+    let diffBits = 0;
     const chars = computed.split('').map((ch, idx) => {
-      const matches = expected[idx] === ch;
-      if (!matches) mismatchCount += 1;
+      const expCh = expected[idx] || '0';
+      const matches = expCh === ch;
+      if (!matches) {
+        mismatchCount += 1;
+        const a = parseInt(expCh, 16);
+        const b = parseInt(ch, 16);
+        if (!Number.isNaN(a) && !Number.isNaN(b)) {
+          diffBits += NIBBLE_POPCOUNT[a ^ b];
+        }
+      }
       return { ch, matches, idx };
     });
+
+    const avalanchePct = ((diffBits / 256) * 100).toFixed(1);
 
     return {
       isMatch,
       expected,
       computed,
-      chars,
+      expectedChunks: chunkInto8(expected.split('')),
+      computedChunks: chunkInto8(chars),
       mismatchCount,
+      diffBits,
+      avalanchePct,
       sizeDeltaBytes: candidateMeta.size - selectedExhibit.fileSize,
       sizeDeltaText: formatSizeDelta(
         candidateMeta.size,
@@ -145,6 +180,37 @@ export default function VerifyPanel({ blocks = [], onBlockLogged, onNotify }) {
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
+    }
+  };
+
+  const handleQuickTestIntact = async () => {
+    if (!selectedExhibit || !cachedExhibitData) return;
+    const file = new File(
+      [cachedExhibitData.bytes],
+      selectedExhibit.fileName,
+      { type: cachedExhibitData.mimeType || 'application/octet-stream' }
+    );
+    await processCandidateFile(file);
+    if (onNotify) {
+      onNotify(`Loaded intact bytes for ${selectedExhibit.exhibitId}`);
+    }
+  };
+
+  const handleQuickTestTampered = async () => {
+    if (!selectedExhibit) return;
+    const sourceBytes =
+      cachedExhibitData?.bytes ||
+      new TextEncoder().encode(
+        `Synthetic 1-byte tampered candidate for ${selectedExhibit.fileName}`
+      );
+    const tamperedFile = createOneByteTamperedFile(
+      sourceBytes,
+      selectedExhibit.fileName,
+      cachedExhibitData?.mimeType
+    );
+    await processCandidateFile(tamperedFile);
+    if (onNotify) {
+      onNotify(`Simulated 1-byte alteration on ${selectedExhibit.exhibitId}`);
     }
   };
 
@@ -214,7 +280,7 @@ export default function VerifyPanel({ blocks = [], onBlockLogged, onNotify }) {
         custodian: actorLabel,
         notes: comparison.isMatch
           ? `Integrity check PASSED for ${selectedExhibit.exhibitId} (${candidateMeta.name}); SHA-256 matches sealed record.`
-          : `Integrity check FAILED for ${selectedExhibit.exhibitId} (${candidateMeta.name}); ${comparison.mismatchCount}/64 hex chars mismatched (${comparison.sizeDeltaText}).`,
+          : `Integrity check FAILED for ${selectedExhibit.exhibitId} (${candidateMeta.name}); ${comparison.mismatchCount}/64 hex chars mismatched, ${comparison.avalanchePct}% bit avalanche (${comparison.sizeDeltaText}).`,
         prevHash,
       };
 
@@ -319,7 +385,7 @@ export default function VerifyPanel({ blocks = [], onBlockLogged, onNotify }) {
             )}
           </div>
 
-          <div className="panel-body" style={{ display: 'grid', gap: '14px' }}>
+          <div className="panel-body" style={{ display: 'grid', gap: '12px' }}>
             <motion.div
               className={`dropzone reg-card ${isDragging ? 'dropzone--active' : ''}`}
               onDragEnter={handleDragEnter}
@@ -353,10 +419,35 @@ export default function VerifyPanel({ blocks = [], onBlockLogged, onNotify }) {
                     : 'DROP CANDIDATE FILE TO VERIFY INTEGRITY'}
               </div>
               <div className="dropzone-sub">
-                Drop witness_statement_01.txt vs
-                witness_statement_01_TAMPERED.txt to inspect the avalanche diff.
+                Drop any candidate file or run a 1-click integrity test below.
               </div>
             </motion.div>
+
+            {/* 1-Click Quick-Test Pills */}
+            <div className="sample-pills" aria-label="Quick integrity test controls">
+              <button
+                type="button"
+                className="sample-pill sample-pill--intact"
+                onClick={handleQuickTestIntact}
+                disabled={isHashing || !selectedExhibit || !cachedExhibitData}
+                title={
+                  cachedExhibitData
+                    ? 'Hash exact sealed original bytes in memory'
+                    : 'Original file bytes unavailable from previous session; drop file manually'
+                }
+              >
+                Test Intact File
+              </button>
+              <button
+                type="button"
+                className="sample-pill sample-pill--tampered"
+                onClick={handleQuickTestTampered}
+                disabled={isHashing || !selectedExhibit}
+                title="Flip 1 byte in memory and run live SHA-256 comparison"
+              >
+                Test Tampered File (1 Byte Altered)
+              </button>
+            </div>
 
             {hashError && (
               <div
@@ -424,8 +515,10 @@ export default function VerifyPanel({ blocks = [], onBlockLogged, onNotify }) {
                   AWAITING CANDIDATE ARTIFACT...
                 </div>
                 <div className="muted" style={{ fontSize: '12px' }}>
-                  Drop any file on the left to compute its live SHA-256 digest
-                  and compare it byte-for-byte against{' '}
+                  Drop any file or click{' '}
+                  <span className="mono">Test Tampered File (1 Byte Altered)</span>{' '}
+                  to compute a live SHA-256 digest and inspect the avalanche
+                  effect against{' '}
                   <span className="mono">
                     {selectedExhibit?.exhibitId || 'the sealed exhibit'}
                   </span>
@@ -474,7 +567,10 @@ export default function VerifyPanel({ blocks = [], onBlockLogged, onNotify }) {
                 >
                   DECODING &amp; COMPARING 256-BIT DIGEST...
                 </div>
-                <div className="hash-line" style={{ color: 'var(--verdict-verified)' }}>
+                <div
+                  className="hash-line"
+                  style={{ color: 'var(--verdict-verified)' }}
+                >
                   {scrambledCandidateHash}
                 </div>
               </div>
@@ -655,7 +751,7 @@ export default function VerifyPanel({ blocks = [], onBlockLogged, onNotify }) {
         </AnimatePresence>
       </div>
 
-      {/* Bottom Full-Width Side-by-Side Expected vs Computed Hash Diff Inspector */}
+      {/* Bottom Full-Width Side-by-Side Expected vs Computed Hash Avalanche Inspector */}
       {!isSweeping && comparison && candidateMeta && selectedExhibit && (
         <motion.section
           key={`diff-${candidateMeta.verifiedAt}-${selectedExhibit.key}`}
@@ -666,7 +762,7 @@ export default function VerifyPanel({ blocks = [], onBlockLogged, onNotify }) {
         >
           <div className="panel-header">
             <h2 className="panel-title">
-              02D // Expected vs Computed SHA-256 Diff Inspector
+              02D // Visual Hash Avalanche &amp; Byte-Diff Inspector
             </h2>
             <span
               className="mono"
@@ -677,11 +773,60 @@ export default function VerifyPanel({ blocks = [], onBlockLogged, onNotify }) {
                   : 'var(--verdict-tampered)',
               }}
             >
-              {comparison.mismatchCount} / 64 MISMATCHED HEX CHARACTERS
+              {comparison.mismatchCount} / 64 HEX CHARS CHANGED
             </span>
           </div>
 
           <div className="panel-body">
+            {/* Avalanche Telemetry Mini-Bar */}
+            <div className="avalanche-bar">
+              <div className="avalanche-metrics">
+                <span>
+                  <span className="muted">HEX DIFFERENCE: </span>
+                  <strong
+                    style={{
+                      color: comparison.isMatch
+                        ? 'var(--verdict-verified)'
+                        : 'var(--verdict-tampered)',
+                    }}
+                  >
+                    {comparison.mismatchCount} / 64 hex chars changed
+                  </strong>
+                </span>
+                <span>
+                  <span className="muted">BIT-FLIP AVALANCHE: </span>
+                  <strong
+                    style={{
+                      color: comparison.isMatch
+                        ? 'var(--verdict-verified)'
+                        : 'var(--verdict-tampered)',
+                    }}
+                  >
+                    {comparison.diffBits} / 256 bits ({comparison.avalanchePct}%)
+                  </strong>
+                </span>
+              </div>
+
+              <div className="avalanche-meter">
+                <span className="muted" style={{ fontSize: '10px' }}>
+                  DIFF METER
+                </span>
+                <div className="avalanche-track" aria-hidden="true">
+                  <motion.div
+                    className="avalanche-fill"
+                    initial={{ width: 0 }}
+                    animate={{ width: `${comparison.avalanchePct}%` }}
+                    transition={{ duration: 0.28, ease: 'easeOut' }}
+                    style={{
+                      backgroundColor: comparison.isMatch
+                        ? 'var(--verdict-verified)'
+                        : 'var(--verdict-tampered)',
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
             <div className="hash-diff-side-by-side">
               <div className="hash-diff-cell">
                 <div
@@ -691,11 +836,16 @@ export default function VerifyPanel({ blocks = [], onBlockLogged, onNotify }) {
                   <Hash size={11} />
                   <span>Expected Hash (Sealed {selectedExhibit.exhibitId})</span>
                 </div>
-                <div
-                  className="hash-diff-chars"
-                  style={{ color: 'var(--text-primary)' }}
-                >
-                  {comparison.expected}
+                <div className="hash-chunks">
+                  {comparison.expectedChunks.map((chunk, cIdx) => (
+                    <span
+                      key={cIdx}
+                      className="hash-chunk"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      {chunk.join('')}
+                    </span>
+                  ))}
                 </div>
               </div>
 
@@ -731,36 +881,40 @@ export default function VerifyPanel({ blocks = [], onBlockLogged, onNotify }) {
                 </div>
 
                 <div
-                  className="hash-diff-chars"
-                  aria-label="Computed SHA-256 character diff"
+                  className="hash-chunks"
+                  aria-label="Computed SHA-256 character diff in 8-char chunks"
                 >
-                  {comparison.chars.map(({ ch, matches, idx }) =>
-                    matches ? (
-                      <span
-                        key={idx}
-                        className={
-                          comparison.isMatch
-                            ? 'hash-char-match--full'
-                            : 'hash-char-match'
-                        }
-                      >
-                        {ch}
-                      </span>
-                    ) : (
-                      <motion.span
-                        key={idx}
-                        className="hash-char-mismatch"
-                        initial={{ opacity: 0.15 }}
-                        animate={{ opacity: 1 }}
-                        transition={{
-                          duration: 0.14,
-                          delay: Math.min(idx * 0.004, 0.25),
-                        }}
-                      >
-                        {ch}
-                      </motion.span>
-                    )
-                  )}
+                  {comparison.computedChunks.map((chunk, cIdx) => (
+                    <span key={cIdx} className="hash-chunk">
+                      {chunk.map(({ ch, matches, idx }) =>
+                        matches ? (
+                          <span
+                            key={idx}
+                            className={
+                              comparison.isMatch
+                                ? 'hash-char-match--full'
+                                : 'hash-char-match'
+                            }
+                          >
+                            {ch}
+                          </span>
+                        ) : (
+                          <motion.span
+                            key={idx}
+                            className="hash-char-chip-mismatch"
+                            initial={{ opacity: 0.15 }}
+                            animate={{ opacity: 1 }}
+                            transition={{
+                              duration: 0.14,
+                              delay: Math.min(idx * 0.004, 0.25),
+                            }}
+                          >
+                            {ch}
+                          </motion.span>
+                        )
+                      )}
+                    </span>
+                  ))}
                 </div>
               </div>
             </div>

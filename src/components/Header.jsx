@@ -17,6 +17,7 @@ export default function Header({
   onResetDemo,
   onVerdictChange,
   onScanTrigger,
+  verifySignal = 0,
 }) {
   const [verdict, setVerdict] = useState(null);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -32,6 +33,13 @@ export default function Header({
     updateVerdict(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blocks]);
+
+  useEffect(() => {
+    if (verifySignal > 0) {
+      handleVerifyLedger();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [verifySignal]);
 
   const totalExhibits = new Set(
     blocks.map((b) => `${b.caseId || ''}::${b.exhibitId || ''}`)

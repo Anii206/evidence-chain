@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
@@ -9,6 +9,7 @@ import {
   FlaskConical,
   Link2,
   Plus,
+  Printer,
   RotateCcw,
   Search,
   ShieldAlert,
@@ -45,6 +46,21 @@ function getEventBadgeVariant(eventType) {
   }
 }
 
+function getShortEventLabel(eventType) {
+  switch (eventType) {
+    case 'GENESIS_SEAL':
+      return 'SEAL';
+    case 'CUSTODY_TRANSFER':
+      return 'TRANSFER';
+    case 'VERIFICATION_PASS':
+      return 'VERIFY';
+    case 'VERIFICATION_FAIL':
+      return 'VERIFY FAIL';
+    default:
+      return eventType || 'EVENT';
+  }
+}
+
 function truncateHash(hash) {
   if (typeof hash !== 'string' || hash.length < 16) return hash || '—';
   return `${hash.slice(0, 10)}...${hash.slice(-8)}`;
@@ -56,11 +72,16 @@ export default function LedgerPanel({
   onResetDemo,
   brokenIndex = null,
   scanState = null,
+  onPrintCertificate,
   onNotify,
 }) {
+  const blockRefs = useRef({});
+  const focusTimerRef = useRef(null);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [eventFilter, setEventFilter] = useState('ALL');
   const [copiedKey, setCopiedKey] = useState(null);
+  const [focusedIndex, setFocusedIndex] = useState(null);
 
   const [showTransferForm, setShowTransferForm] = useState(false);
   const [selectedExhibitKey, setSelectedExhibitKey] = useState('');
@@ -71,6 +92,12 @@ export default function LedgerPanel({
   const [isSubmittingTransfer, setIsSubmittingTransfer] = useState(false);
 
   const [tamperNotice, setTamperNotice] = useState(null);
+
+  useEffect(() => {
+    return () => {
+      if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+    };
+  }, []);
 
   const exhibits = useMemo(() => {
     const map = new Map();
@@ -134,6 +161,25 @@ export default function LedgerPanel({
       return haystack.includes(q);
     });
   }, [blocks, eventFilter, searchQuery]);
+
+  const handleJumpToBlock = (blockIndex) => {
+    if (eventFilter !== 'ALL' || searchQuery) {
+      setEventFilter('ALL');
+      setSearchQuery('');
+    }
+    setFocusedIndex(blockIndex);
+    if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+    focusTimerRef.current = setTimeout(() => {
+      setFocusedIndex(null);
+    }, 1500);
+
+    requestAnimationFrame(() => {
+      const target = blockRefs.current[blockIndex];
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+  };
 
   const handleCopy = async (key, label, value) => {
     if (!value) return;
@@ -240,8 +286,11 @@ export default function LedgerPanel({
       onBlocksChange(mutatedBlocks);
     }
     setTamperNotice(
-      `Injected unauthorized field edit into Block #${targetIdx} without recomputing blockHash. Click "Verify Full Ledger" in the header to detect the break.`
+      `Injected unauthorized field edit into Block #${targetIdx} without recomputing blockHash. Click "Verify Full Ledger" in the header (or press V) to detect the break.`
     );
+    if (onNotify) {
+      onNotify(`Tamper injected at Block #${targetIdx} (hash unchanged)`);
+    }
   };
 
   const handleReset = () => {
@@ -267,7 +316,7 @@ export default function LedgerPanel({
       <div>
         <div className="section-kicker">SEC-03 // IMMUTABLE LOG</div>
 
-        {/* Toolbar: Filters, Custody Transfer drawer trigger, Exports */}
+        {/* Toolbar: Filters, Custody Transfer drawer trigger, Exports, Print */}
         <section className="panel reg-card">
           <div className="panel-header">
             <h2 className="panel-title">03A // Custody Ledger Controls</h2>
@@ -280,7 +329,7 @@ export default function LedgerPanel({
           <div className="panel-body">
             <div className="ledger-toolbar">
               <div className="ledger-filters">
-                <div style={{ position: 'relative', flex: '1 1 220px' }}>
+                <div style={{ position: 'relative', flex: '1 1 200px' }}>
                   <Search
                     size={13}
                     className="muted"
@@ -305,7 +354,7 @@ export default function LedgerPanel({
 
                 <select
                   className="field-select"
-                  style={{ width: 'auto', minWidth: '190px' }}
+                  style={{ width: 'auto', minWidth: '180px' }}
                   value={eventFilter}
                   onChange={(e) => setEventFilter(e.target.value)}
                   aria-label="Filter by event type"
@@ -351,6 +400,18 @@ export default function LedgerPanel({
                   <FileSpreadsheet size={13} aria-hidden="true" />
                   <span>Export CSV Log</span>
                 </button>
+
+                {onPrintCertificate && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={onPrintCertificate}
+                    disabled={blocks.length === 0}
+                  >
+                    <Printer size={13} aria-hidden="true" />
+                    <span>Print / Save PDF Certificate</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -510,10 +571,106 @@ export default function LedgerPanel({
         </section>
       </div>
 
+      {/* Interactive Cryptographic Chain Map Strip */}
+      {blocks.length > 0 && (
+        <section className="panel reg-card">
+          <div className="panel-header">
+            <h2 className="panel-title">03B // Cryptographic Chain Map</h2>
+            <span className="mono muted" style={{ fontSize: '11px' }}>
+              CLICK NODE TO JUMP TO BLOCK
+            </span>
+          </div>
+          <div className="panel-body" style={{ paddingTop: '12px', paddingBottom: '10px' }}>
+            <div className="chain-map-scroll">
+              <div className="chain-map-strip" role="list" aria-label="Chain of custody node map">
+                {blocks.map((block, idx) => {
+                  const isBroken = brokenIndex === block.index;
+                  const isScanned =
+                    scanState && block.index <= scanState.activeIndex;
+                  const isScanFail =
+                    isScanned &&
+                    !scanState.valid &&
+                    block.index === scanState.brokenIndex;
+                  const isScanPass = isScanned && !isScanFail;
+
+                  const nodeStatusClass =
+                    isBroken || isScanFail
+                      ? 'chain-map-node--fail'
+                      : isScanPass
+                        ? 'chain-map-node--pass'
+                        : '';
+
+                  const nextBlock = blocks[idx + 1];
+                  const nextScanned =
+                    nextBlock &&
+                    scanState &&
+                    nextBlock.index <= scanState.activeIndex;
+                  const nextFail =
+                    nextBlock &&
+                    nextScanned &&
+                    !scanState.valid &&
+                    nextBlock.index === scanState.brokenIndex;
+
+                  return (
+                    <div
+                      key={`map-${block.index}-${block.blockHash}`}
+                      role="listitem"
+                      style={{ display: 'inline-flex', alignItems: 'center' }}
+                    >
+                      <motion.button
+                        type="button"
+                        className={`chain-map-node ${nodeStatusClass}`.trim()}
+                        onClick={() => handleJumpToBlock(block.index)}
+                        whileTap={{ scale: 0.96 }}
+                        animate={
+                          isScanFail
+                            ? {
+                                boxShadow: [
+                                  '0 0 0 0 rgba(239,68,68,0)',
+                                  '0 0 12px 0 rgba(239,68,68,0.55)',
+                                  '0 0 0 0 rgba(239,68,68,0)',
+                                ],
+                              }
+                            : undefined
+                        }
+                        transition={{ duration: 0.3 }}
+                      >
+                        <span style={{ color: 'var(--text-muted)' }}>
+                          #{block.index}
+                        </span>
+                        <span>{getShortEventLabel(block.eventType)}</span>
+                      </motion.button>
+
+                      {idx < blocks.length - 1 && (
+                        <div className="chain-map-link" aria-hidden="true">
+                          {(isScanPass || nextScanned) && (
+                            <motion.div
+                              className="chain-map-link-fill"
+                              initial={{ scaleX: 0 }}
+                              animate={{ scaleX: 1 }}
+                              transition={{ duration: 0.16, ease: 'easeOut' }}
+                              style={{
+                                backgroundColor: nextFail
+                                  ? 'var(--verdict-tampered)'
+                                  : 'var(--verdict-verified)',
+                              }}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Vertical Chronological Forensic Timeline */}
       <section className="panel reg-card">
         <div className="panel-header">
-          <h2 className="panel-title">03B // Chronological Custody Chain</h2>
+          <h2 className="panel-title">03C // Chronological Custody Chain</h2>
           <span className="mono muted" style={{ fontSize: '11px' }}>
             GENESIS → HEAD
           </span>
@@ -531,6 +688,7 @@ export default function LedgerPanel({
             >
               {filteredBlocks.map((block, listIdx) => {
                 const isBroken = brokenIndex === block.index;
+                const isFocused = focusedIndex === block.index;
                 const isScanned =
                   scanState && block.index <= scanState.activeIndex;
                 const isScanFail =
@@ -549,7 +707,9 @@ export default function LedgerPanel({
                     ? 'timeline-item--scan-fail'
                     : isScanPass
                       ? 'timeline-item--scan-pass'
-                      : '';
+                      : isFocused
+                        ? 'timeline-item--focused'
+                        : '';
 
                 const nodeStateClass =
                   isBroken || isScanFail
@@ -561,6 +721,9 @@ export default function LedgerPanel({
                 return (
                   <motion.article
                     key={`${block.index}-${block.blockHash}`}
+                    ref={(el) => {
+                      blockRefs.current[block.index] = el;
+                    }}
                     className={`timeline-item ${itemStateClass}`.trim()}
                     initial={{ opacity: 0, y: 10 }}
                     animate={
@@ -845,8 +1008,9 @@ export default function LedgerPanel({
               />
               Use <strong>Simulate Tamper</strong> to alter a stored block payload
               without recomputing its SHA-256 block hash, then click{' '}
-              <strong>Verify Full Ledger</strong> in the header to watch the
-              sequential integrity scan halt on the broken block.
+              <strong>Verify Full Ledger</strong> in the header (or press{' '}
+              <span className="mono">V</span>) to watch the sequential integrity
+              scan halt on the broken block.
             </p>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
