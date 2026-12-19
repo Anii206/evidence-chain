@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   Check,
   Copy,
@@ -15,6 +16,8 @@ import {
 import { saveLedger } from '../lib/store.js';
 import StampBadge from './StampBadge.jsx';
 
+const HEX_CHARS = '0123456789abcdef';
+
 function formatBytes(bytes) {
   if (typeof bytes !== 'number' || Number.isNaN(bytes)) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
@@ -24,13 +27,15 @@ function formatBytes(bytes) {
   return `${mb.toFixed(2)} MB (${bytes.toLocaleString()} B)`;
 }
 
-export default function IntakePanel({ blocks = [], onBlockSealed }) {
+export default function IntakePanel({ blocks = [], onBlockSealed, onNotify }) {
   const fileInputRef = useRef(null);
+  const shouldReduceMotion = useReducedMotion();
 
   const [isDragging, setIsDragging] = useState(false);
   const [isHashing, setIsHashing] = useState(false);
   const [isSealing, setIsSealing] = useState(false);
   const [fileMeta, setFileMeta] = useState(null);
+  const [displayedHash, setDisplayedHash] = useState('');
   const [hashError, setHashError] = useState(null);
 
   const [caseId, setCaseId] = useState('');
@@ -41,6 +46,46 @@ export default function IntakePanel({ blocks = [], onBlockSealed }) {
 
   const [receipt, setReceipt] = useState(null);
   const [copiedField, setCopiedField] = useState(null);
+
+  // Brief ~380ms cryptographic hex decode effect when a new file hash arrives
+  useEffect(() => {
+    const target = fileMeta?.hash;
+    if (!target) {
+      setDisplayedHash('');
+      return undefined;
+    }
+
+    if (shouldReduceMotion) {
+      setDisplayedHash(target);
+      return undefined;
+    }
+
+    let frameId = 0;
+    const duration = 380;
+    const start = performance.now();
+
+    const step = (now) => {
+      const progress = Math.min(1, (now - start) / duration);
+      const lockedCount = Math.floor(progress * target.length);
+      let next = '';
+      for (let i = 0; i < target.length; i += 1) {
+        if (i < lockedCount) {
+          next += target[i];
+        } else {
+          next += HEX_CHARS[Math.floor(Math.random() * 16)];
+        }
+      }
+      setDisplayedHash(next);
+      if (progress < 1) {
+        frameId = requestAnimationFrame(step);
+      } else {
+        setDisplayedHash(target);
+      }
+    };
+
+    frameId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frameId);
+  }, [fileMeta?.hash, shouldReduceMotion]);
 
   const processFile = async (file) => {
     if (!file) return;
@@ -104,11 +149,14 @@ export default function IntakePanel({ blocks = [], onBlockSealed }) {
     }
   };
 
-  const handleCopy = async (field, value) => {
+  const handleCopy = async (field, label, value) => {
     if (!value) return;
     try {
       await navigator.clipboard.writeText(value);
       setCopiedField(field);
+      if (onNotify) {
+        onNotify(`${label} copied to clipboard`);
+      }
       setTimeout(() => {
         setCopiedField((curr) => (curr === field ? null : curr));
       }, 1800);
@@ -122,7 +170,9 @@ export default function IntakePanel({ blocks = [], onBlockSealed }) {
     setFormError(null);
 
     if (!fileMeta?.hash) {
-      setFormError('Select or drop an evidence file to compute its SHA-256 fingerprint.');
+      setFormError(
+        'Select or drop an evidence file to compute its SHA-256 fingerprint.'
+      );
       return;
     }
     if (!caseId.trim()) {
@@ -187,21 +237,28 @@ export default function IntakePanel({ blocks = [], onBlockSealed }) {
 
   return (
     <div>
+      <div className="section-kicker">SEC-01 // CRYPTO INTAKE</div>
+
       <div className="intake-grid">
-        {/* Left column: Evidence dropzone + live SHA-256 preview */}
-        <section className="panel">
+        {/* Left focal column: Evidence dropzone + live SHA-256 decode preview */}
+        <section className="panel reg-card">
           <div className="panel-header">
             <h2 className="panel-title">01A // Evidence File Fingerprint</h2>
             {fileMeta && <StampBadge variant="verified">HASH READY</StampBadge>}
           </div>
 
           <div className="panel-body">
-            <div
+            <motion.div
               className={`dropzone ${isDragging ? 'dropzone--active' : ''}`}
               onDragEnter={handleDragEnter}
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
+              animate={{
+                scale: isDragging ? 1.012 : 1,
+                borderColor: isDragging ? '#ffffff' : '#3a3a3a',
+              }}
+              transition={{ duration: 0.16, ease: 'easeOut' }}
             >
               <input
                 ref={fileInputRef}
@@ -210,16 +267,23 @@ export default function IntakePanel({ blocks = [], onBlockSealed }) {
                 onChange={handleFileChange}
                 aria-label="Select or drop an evidence file"
               />
-              <Upload size={22} className="muted" aria-hidden="true" />
+              <motion.div
+                animate={{ y: isDragging ? -3 : 0 }}
+                transition={{ duration: 0.16 }}
+              >
+                <Upload size={24} className="muted" aria-hidden="true" />
+              </motion.div>
               <div className="dropzone-title">
                 {isHashing
                   ? 'COMPUTING SHA-256 DIGEST...'
-                  : 'DROP EVIDENCE FILE OR CLICK TO BROWSE'}
+                  : isDragging
+                    ? 'RELEASE TO CAPTURE FORENSIC DIGEST'
+                    : 'DROP EVIDENCE FILE OR CLICK TO BROWSE'}
               </div>
               <div className="dropzone-sub">
                 Any file type accepted. Bytes are hashed locally via Web Crypto API — zero server upload.
               </div>
-            </div>
+            </motion.div>
 
             {hashError && (
               <div
@@ -298,7 +362,7 @@ export default function IntakePanel({ blocks = [], onBlockSealed }) {
                   {isHashing
                     ? 'Computing 256-bit digest...'
                     : fileMeta
-                      ? fileMeta.hash
+                      ? displayedHash || fileMeta.hash
                       : '0000000000000000000000000000000000000000000000000000000000000000'}
                 </div>
               </div>
@@ -306,8 +370,8 @@ export default function IntakePanel({ blocks = [], onBlockSealed }) {
           </div>
         </section>
 
-        {/* Right column: Intake metadata & seal action */}
-        <section className="panel">
+        {/* Right metadata rail: Intake dossier & seal action */}
+        <section className="panel reg-card">
           <div className="panel-header">
             <h2 className="panel-title">01B // Intake Dossier &amp; Seal</h2>
             <span className="mono muted" style={{ fontSize: '11px' }}>
@@ -401,112 +465,124 @@ export default function IntakePanel({ blocks = [], onBlockSealed }) {
                 <span className="mono muted" style={{ fontSize: '11px' }}>
                   EVENT: GENESIS_SEAL
                 </span>
-                <button
+                <motion.button
                   type="submit"
                   className="btn btn-primary"
                   disabled={isHashing || isSealing}
+                  whileTap={{ scale: 0.97 }}
                 >
                   <Lock size={13} aria-hidden="true" />
                   <span>
                     {isSealing ? 'Sealing Block...' : 'Seal Exhibit to Vault'}
                   </span>
-                </button>
+                </motion.button>
               </div>
             </form>
           </div>
         </section>
       </div>
 
-      {receipt && (
-        <section
-          className="receipt-card"
-          aria-label="Sealed exhibit confirmation receipt"
-        >
-          <div className="panel-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <StampBadge variant="sealed">SEALED TO VAULT</StampBadge>
-              <span className="mono" style={{ fontSize: '12px', fontWeight: 600 }}>
-                BLOCK #{String(receipt.index).padStart(2, '0')} // {receipt.caseId} /{' '}
-                {receipt.exhibitId}
+      <AnimatePresence>
+        {receipt && (
+          <motion.section
+            key={receipt.blockHash}
+            className="receipt-card reg-card"
+            aria-label="Sealed exhibit confirmation receipt"
+            initial={{ opacity: 0, y: 12, scale: 0.99 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={{ duration: 0.24, ease: 'easeOut' }}
+          >
+            <div className="panel-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <StampBadge variant="sealed">SEALED</StampBadge>
+                <span className="mono" style={{ fontSize: '12px', fontWeight: 600 }}>
+                  BLOCK #{String(receipt.index).padStart(2, '0')} // {receipt.caseId} /{' '}
+                  {receipt.exhibitId}
+                </span>
+              </div>
+              <span className="mono muted" style={{ fontSize: '11px' }}>
+                {receipt.timestamp}
               </span>
             </div>
-            <span className="mono muted" style={{ fontSize: '11px' }}>
-              {receipt.timestamp}
-            </span>
-          </div>
 
-          <div className="panel-body" style={{ display: 'grid', gap: '10px' }}>
-            <div className="meta-grid">
-              <div className="meta-cell">
-                <div className="meta-label">Artifact</div>
-                <div className="meta-value" style={{ fontSize: '12px' }}>
-                  {receipt.fileName} ({formatBytes(receipt.fileSize)})
+            <div className="panel-body" style={{ display: 'grid', gap: '10px' }}>
+              <div className="meta-grid">
+                <div className="meta-cell">
+                  <div className="meta-label">Artifact</div>
+                  <div className="meta-value" style={{ fontSize: '12px' }}>
+                    {receipt.fileName} ({formatBytes(receipt.fileSize)})
+                  </div>
+                </div>
+                <div className="meta-cell">
+                  <div className="meta-label">Sealing Custodian</div>
+                  <div className="meta-value" style={{ fontSize: '12px' }}>
+                    {receipt.custodian}
+                  </div>
                 </div>
               </div>
-              <div className="meta-cell">
-                <div className="meta-label">Sealing Custodian</div>
-                <div className="meta-value" style={{ fontSize: '12px' }}>
-                  {receipt.custodian}
+
+              <div className="receipt-row">
+                <div className="receipt-row-head">
+                  <span className="meta-label" style={{ marginBottom: 0 }}>
+                    Block Hash (SHA-256)
+                  </span>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '4px 8px', fontSize: '10px' }}
+                    onClick={() =>
+                      handleCopy('blockHash', 'Block Hash', receipt.blockHash)
+                    }
+                  >
+                    {copiedField === 'blockHash' ? (
+                      <>
+                        <Check size={11} />
+                        <span>COPIED</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={11} />
+                        <span>COPY</span>
+                      </>
+                    )}
+                  </button>
                 </div>
+                <div className="hash-line">{receipt.blockHash}</div>
               </div>
-            </div>
 
-            <div className="receipt-row">
-              <div className="receipt-row-head">
-                <span className="meta-label" style={{ marginBottom: 0 }}>
-                  Block Hash (SHA-256)
-                </span>
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ padding: '4px 8px', fontSize: '10px' }}
-                  onClick={() => handleCopy('blockHash', receipt.blockHash)}
-                >
-                  {copiedField === 'blockHash' ? (
-                    <>
-                      <Check size={11} />
-                      <span>COPIED</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy size={11} />
-                      <span>COPY</span>
-                    </>
-                  )}
-                </button>
+              <div className="receipt-row">
+                <div className="receipt-row-head">
+                  <span className="meta-label" style={{ marginBottom: 0 }}>
+                    File Hash (SHA-256)
+                  </span>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '4px 8px', fontSize: '10px' }}
+                    onClick={() =>
+                      handleCopy('fileHash', 'File Hash', receipt.fileHash)
+                    }
+                  >
+                    {copiedField === 'fileHash' ? (
+                      <>
+                        <Check size={11} />
+                        <span>COPIED</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={11} />
+                        <span>COPY</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <div className="hash-line">{receipt.fileHash}</div>
               </div>
-              <div className="hash-line">{receipt.blockHash}</div>
             </div>
-
-            <div className="receipt-row">
-              <div className="receipt-row-head">
-                <span className="meta-label" style={{ marginBottom: 0 }}>
-                  File Hash (SHA-256)
-                </span>
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ padding: '4px 8px', fontSize: '10px' }}
-                  onClick={() => handleCopy('fileHash', receipt.fileHash)}
-                >
-                  {copiedField === 'fileHash' ? (
-                    <>
-                      <Check size={11} />
-                      <span>COPIED</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy size={11} />
-                      <span>COPY</span>
-                    </>
-                  )}
-                </button>
-              </div>
-              <div className="hash-line">{receipt.fileHash}</div>
-            </div>
-          </div>
-        </section>
-      )}
+          </motion.section>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

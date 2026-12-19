@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Lock, RotateCcw, ShieldCheck, X } from 'lucide-react';
 import { verifyChain } from '../lib/crypto.js';
 import StampBadge from './StampBadge.jsx';
@@ -15,6 +16,7 @@ export default function Header({
   onTabChange,
   onResetDemo,
   onVerdictChange,
+  onScanTrigger,
 }) {
   const [verdict, setVerdict] = useState(null);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -26,7 +28,6 @@ export default function Header({
     }
   };
 
-  // Clear stale verification banner whenever the ledger mutates
   useEffect(() => {
     updateVerdict(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -40,13 +41,17 @@ export default function Header({
     setIsVerifying(true);
     try {
       const result = await verifyChain(blocks);
-      updateVerdict({
+      const nextVerdict = {
         ...result,
         totalBlocks: blocks.length,
         checkedAt: new Date().toISOString(),
-      });
+      };
+      updateVerdict(nextVerdict);
+      if (onScanTrigger) {
+        onScanTrigger(nextVerdict);
+      }
     } catch (err) {
-      updateVerdict({
+      const errVerdict = {
         valid: false,
         checkedCount: 0,
         brokenIndex: 0,
@@ -54,7 +59,11 @@ export default function Header({
         reason:
           err instanceof Error ? err.message : 'Unexpected verification failure.',
         checkedAt: new Date().toISOString(),
-      });
+      };
+      updateVerdict(errVerdict);
+      if (onScanTrigger) {
+        onScanTrigger(errVerdict);
+      }
     } finally {
       setIsVerifying(false);
     }
@@ -69,7 +78,7 @@ export default function Header({
               <Lock size={16} strokeWidth={2.25} aria-hidden="true" />
               <span>EVIDENCECHAIN // FOR01</span>
             </h1>
-            <StampBadge variant="simulation">
+            <StampBadge variant="simulation" animateSlam={false}>
               SIMULATION — SYNTHETIC DATA ONLY
             </StampBadge>
           </div>
@@ -86,20 +95,21 @@ export default function Header({
               </div>
             </div>
 
-            <button
+            <motion.button
               type="button"
               className="btn btn-verify"
               onClick={handleVerifyLedger}
               disabled={isVerifying}
+              whileTap={{ scale: 0.97 }}
             >
               <ShieldCheck size={14} strokeWidth={2.25} aria-hidden="true" />
               <span>{isVerifying ? 'Verifying...' : 'Verify Full Ledger'}</span>
-            </button>
+            </motion.button>
           </div>
         </div>
 
         <div className="tab-bar">
-          <nav className="tab-list" aria-label="Workspace sections">
+          <nav className="tab-list" role="tablist" aria-label="Workspace sections">
             {TABS.map((tab) => {
               const isActive = activeTab === tab.id;
               return (
@@ -111,7 +121,18 @@ export default function Header({
                   className={`tab-btn ${isActive ? 'tab-btn--active' : ''}`}
                   onClick={() => onTabChange(tab.id)}
                 >
-                  {tab.label}
+                  {isActive && (
+                    <motion.span
+                      layoutId="activeTabIndicator"
+                      className="tab-indicator"
+                      transition={{
+                        type: 'spring',
+                        stiffness: 460,
+                        damping: 34,
+                      }}
+                    />
+                  )}
+                  <span className="tab-btn-label">{tab.label}</span>
                 </button>
               );
             })}
@@ -131,58 +152,65 @@ export default function Header({
         </div>
       </header>
 
-      {verdict && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`verdict-banner ${
-            verdict.valid ? 'verdict-banner--intact' : 'verdict-banner--tampered'
-          }`}
-        >
-          <div className="verdict-banner-main">
-            <StampBadge variant={verdict.valid ? 'verified' : 'tampered'}>
-              {verdict.valid ? 'INTACT' : 'CORRUPTED'}
-            </StampBadge>
+      <AnimatePresence mode="wait">
+        {verdict && (
+          <motion.div
+            key={`${verdict.checkedAt}-${verdict.valid}`}
+            role="status"
+            aria-live="polite"
+            className={`verdict-banner reg-card ${
+              verdict.valid ? 'verdict-banner--intact' : 'verdict-banner--tampered'
+            }`}
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+          >
+            <div className="verdict-banner-main">
+              <StampBadge variant={verdict.valid ? 'verified' : 'tampered'}>
+                {verdict.valid ? 'INTACT' : 'CORRUPTED'}
+              </StampBadge>
 
-            {verdict.valid ? (
-              <span
-                className="verdict-banner-text"
-                style={{ color: 'var(--verdict-verified)' }}
-              >
-                CHAIN INTACT — {verdict.checkedCount}/{verdict.totalBlocks} BLOCKS
-                VERIFIED
-              </span>
-            ) : (
-              <div style={{ display: 'grid', gap: '2px' }}>
+              {verdict.valid ? (
                 <span
                   className="verdict-banner-text"
-                  style={{ color: 'var(--verdict-tampered)' }}
+                  style={{ color: 'var(--verdict-verified)' }}
                 >
-                  CHAIN CORRUPTED AT BLOCK #{verdict.brokenIndex ?? 0}
+                  CHAIN INTACT — {verdict.checkedCount}/{verdict.totalBlocks}{' '}
+                  BLOCKS VERIFIED
                 </span>
-                {verdict.reason && (
-                  <span className="verdict-banner-reason">{verdict.reason}</span>
-                )}
-              </div>
-            )}
-          </div>
+              ) : (
+                <div style={{ display: 'grid', gap: '2px' }}>
+                  <span
+                    className="verdict-banner-text"
+                    style={{ color: 'var(--verdict-tampered)' }}
+                  >
+                    CHAIN CORRUPTED AT BLOCK #{verdict.brokenIndex ?? 0}
+                  </span>
+                  {verdict.reason && (
+                    <span className="verdict-banner-reason">{verdict.reason}</span>
+                  )}
+                </div>
+              )}
+            </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span className="mono muted" style={{ fontSize: '11px' }}>
-              {verdict.checkedAt}
-            </span>
-            <button
-              type="button"
-              className="btn"
-              style={{ padding: '4px 7px' }}
-              onClick={() => updateVerdict(null)}
-              aria-label="Dismiss verification banner"
-            >
-              <X size={12} />
-            </button>
-          </div>
-        </div>
-      )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <span className="mono muted" style={{ fontSize: '11px' }}>
+                {verdict.checkedAt}
+              </span>
+              <button
+                type="button"
+                className="btn"
+                style={{ padding: '4px 7px' }}
+                onClick={() => updateVerdict(null)}
+                aria-label="Dismiss verification banner"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   );
 }

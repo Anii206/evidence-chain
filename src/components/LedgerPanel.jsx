@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
   Check,
@@ -54,12 +55,13 @@ export default function LedgerPanel({
   onBlocksChange,
   onResetDemo,
   brokenIndex = null,
+  scanState = null,
+  onNotify,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [eventFilter, setEventFilter] = useState('ALL');
   const [copiedKey, setCopiedKey] = useState(null);
 
-  // Custody transfer inline form state
   const [showTransferForm, setShowTransferForm] = useState(false);
   const [selectedExhibitKey, setSelectedExhibitKey] = useState('');
   const [fromCustodian, setFromCustodian] = useState('');
@@ -68,10 +70,8 @@ export default function LedgerPanel({
   const [transferError, setTransferError] = useState(null);
   const [isSubmittingTransfer, setIsSubmittingTransfer] = useState(false);
 
-  // Simulation utility feedback
   const [tamperNotice, setTamperNotice] = useState(null);
 
-  // Unique exhibits with their latest known custodian
   const exhibits = useMemo(() => {
     const map = new Map();
     for (const block of blocks) {
@@ -135,11 +135,14 @@ export default function LedgerPanel({
     });
   }, [blocks, eventFilter, searchQuery]);
 
-  const handleCopy = async (key, value) => {
+  const handleCopy = async (key, label, value) => {
     if (!value) return;
     try {
       await navigator.clipboard.writeText(value);
       setCopiedKey(key);
+      if (onNotify) {
+        onNotify(`${label} copied to clipboard`);
+      }
       setTimeout(() => {
         setCopiedKey((curr) => (curr === key ? null : curr));
       }, 1800);
@@ -205,6 +208,9 @@ export default function LedgerPanel({
       setTransferNotes('');
       setShowTransferForm(false);
       setTamperNotice(null);
+      if (onNotify) {
+        onNotify(`Custody transfer logged at Block #${payload.index}`);
+      }
     } catch (err) {
       setTransferError(
         err instanceof Error ? err.message : 'Failed to append transfer block.'
@@ -216,7 +222,6 @@ export default function LedgerPanel({
 
   const handleSimulateTamper = () => {
     if (blocks.length === 0) return;
-    // Mutate Block #0 (or first block) without recomputing its blockHash
     const targetIdx = 0;
     const mutatedBlocks = blocks.map((block, idx) => {
       if (idx !== targetIdx) return block;
@@ -247,227 +252,266 @@ export default function LedgerPanel({
     }
   };
 
+  const handleExportJSON = () => {
+    exportLedgerJSON(blocks);
+    if (onNotify) onNotify('JSON manifest exported');
+  };
+
+  const handleExportCSV = () => {
+    exportLedgerCSV(blocks);
+    if (onNotify) onNotify('CSV custody log exported');
+  };
+
   return (
     <div className="ledger-layout">
-      {/* Toolbar: Filters, Custody Transfer trigger, Exports */}
-      <section className="panel">
-        <div className="panel-header">
-          <h2 className="panel-title">03A // Custody Ledger Controls</h2>
-          <span className="mono muted" style={{ fontSize: '11px' }}>
-            SHOWING {filteredBlocks.length} OF {blocks.length} BLOCK
-            {blocks.length === 1 ? '' : 'S'}
-          </span>
-        </div>
+      <div>
+        <div className="section-kicker">SEC-03 // IMMUTABLE LOG</div>
 
-        <div className="panel-body">
-          <div className="ledger-toolbar">
-            <div className="ledger-filters">
-              <div style={{ position: 'relative', flex: '1 1 220px' }}>
-                <Search
-                  size={13}
-                  className="muted"
-                  style={{
-                    position: 'absolute',
-                    left: '10px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    pointerEvents: 'none',
-                  }}
-                />
-                <input
-                  type="text"
-                  className="field-input"
-                  style={{ paddingLeft: '30px' }}
-                  placeholder="Filter by Case ID, Exhibit ID, Custodian..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  aria-label="Filter ledger by Case ID or Exhibit ID"
-                />
-              </div>
-
-              <select
-                className="field-select"
-                style={{ width: 'auto', minWidth: '190px' }}
-                value={eventFilter}
-                onChange={(e) => setEventFilter(e.target.value)}
-                aria-label="Filter by event type"
-              >
-                {EVENT_TYPES.map((evt) => (
-                  <option key={evt} value={evt}>
-                    EVENT: {evt}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="ledger-actions">
-              <button
-                type="button"
-                className="btn btn-amber"
-                onClick={() => setShowTransferForm((prev) => !prev)}
-                disabled={exhibits.length === 0}
-              >
-                {showTransferForm ? <X size={13} /> : <Plus size={13} />}
-                <span>
-                  {showTransferForm ? 'Close Transfer' : 'Log Custody Transfer'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                className="btn"
-                onClick={() => exportLedgerJSON(blocks)}
-                disabled={blocks.length === 0}
-              >
-                <Download size={13} aria-hidden="true" />
-                <span>Export JSON Manifest</span>
-              </button>
-
-              <button
-                type="button"
-                className="btn"
-                onClick={() => exportLedgerCSV(blocks)}
-                disabled={blocks.length === 0}
-              >
-                <FileSpreadsheet size={13} aria-hidden="true" />
-                <span>Export CSV Log</span>
-              </button>
-            </div>
+        {/* Toolbar: Filters, Custody Transfer drawer trigger, Exports */}
+        <section className="panel reg-card">
+          <div className="panel-header">
+            <h2 className="panel-title">03A // Custody Ledger Controls</h2>
+            <span className="mono muted" style={{ fontSize: '11px' }}>
+              SHOWING {filteredBlocks.length} OF {blocks.length} BLOCK
+              {blocks.length === 1 ? '' : 'S'}
+            </span>
           </div>
 
-          {/* Inline Log Custody Transfer Panel */}
-          {showTransferForm && (
-            <form
-              onSubmit={handleTransferSubmit}
-              noValidate
-              style={{
-                marginTop: '16px',
-                paddingTop: '16px',
-                borderTop: '1px solid var(--border-hairline)',
-                display: 'grid',
-                gap: '12px',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '10px',
-                }}
-              >
-                <StampBadge variant="transfer">
-                  NEW CUSTODY_TRANSFER BLOCK
-                </StampBadge>
-                <span className="mono muted" style={{ fontSize: '11px' }}>
-                  TARGET INDEX #{String(blocks.length).padStart(2, '0')}
-                </span>
-              </div>
-
-              <div className="form-row-2">
-                <div className="field-group">
-                  <label htmlFor="transfer-exhibit" className="field-label">
-                    Exhibit *
-                  </label>
-                  <select
-                    id="transfer-exhibit"
-                    className="field-select"
-                    value={selectedExhibitKey}
-                    onChange={(e) => handleSelectTransferExhibit(e.target.value)}
-                  >
-                    {exhibits.map((ex) => (
-                      <option key={ex.key} value={ex.key}>
-                        {ex.exhibitId} — {ex.caseId} ({ex.fileName})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="field-group">
-                  <label htmlFor="transfer-from" className="field-label">
-                    From Custodian *
-                  </label>
-                  <input
-                    id="transfer-from"
-                    type="text"
-                    className="field-input"
-                    placeholder="Current custodian or vault location"
-                    value={fromCustodian}
-                    onChange={(e) => setFromCustodian(e.target.value)}
+          <div className="panel-body">
+            <div className="ledger-toolbar">
+              <div className="ledger-filters">
+                <div style={{ position: 'relative', flex: '1 1 220px' }}>
+                  <Search
+                    size={13}
+                    className="muted"
+                    style={{
+                      position: 'absolute',
+                      left: '10px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      pointerEvents: 'none',
+                    }}
                   />
-                </div>
-              </div>
-
-              <div className="form-row-2">
-                <div className="field-group">
-                  <label htmlFor="transfer-to" className="field-label">
-                    To Custodian *
-                  </label>
                   <input
-                    id="transfer-to"
                     type="text"
                     className="field-input"
-                    placeholder="Senior Analyst P. Nair — Lab Bay 02"
-                    value={toCustodian}
-                    onChange={(e) => setToCustodian(e.target.value)}
+                    style={{ paddingLeft: '30px' }}
+                    placeholder="Filter by Case ID, Exhibit ID, Custodian..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    aria-label="Filter ledger by Case ID or Exhibit ID"
                   />
                 </div>
 
-                <div className="field-group">
-                  <label htmlFor="transfer-notes" className="field-label">
-                    Transfer Reason / Location
-                  </label>
-                  <input
-                    id="transfer-notes"
-                    type="text"
-                    className="field-input"
-                    placeholder="Transferred for forensic timeline extraction"
-                    value={transferNotes}
-                    onChange={(e) => setTransferNotes(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              {transferError && (
-                <div
-                  role="alert"
-                  className="mono"
-                  style={{
-                    padding: '8px 10px',
-                    border: '1px solid var(--verdict-tampered)',
-                    color: 'var(--verdict-tampered)',
-                    fontSize: '12px',
-                  }}
+                <select
+                  className="field-select"
+                  style={{ width: 'auto', minWidth: '190px' }}
+                  value={eventFilter}
+                  onChange={(e) => setEventFilter(e.target.value)}
+                  aria-label="Filter by event type"
                 >
-                  {transferError}
-                </div>
-              )}
+                  {EVENT_TYPES.map((evt) => (
+                    <option key={evt} value={evt}>
+                      EVENT: {evt}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <div className="ledger-actions">
+                <motion.button
+                  type="button"
+                  className="btn btn-amber"
+                  onClick={() => setShowTransferForm((prev) => !prev)}
+                  disabled={exhibits.length === 0}
+                  whileTap={{ scale: 0.97 }}
+                >
+                  {showTransferForm ? <X size={13} /> : <Plus size={13} />}
+                  <span>
+                    {showTransferForm ? 'Close Transfer' : 'Log Custody Transfer'}
+                  </span>
+                </motion.button>
+
                 <button
                   type="button"
                   className="btn"
-                  onClick={() => setShowTransferForm(false)}
+                  onClick={handleExportJSON}
+                  disabled={blocks.length === 0}
                 >
-                  Cancel
+                  <Download size={13} aria-hidden="true" />
+                  <span>Export JSON Manifest</span>
                 </button>
+
                 <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={isSubmittingTransfer}
+                  type="button"
+                  className="btn"
+                  onClick={handleExportCSV}
+                  disabled={blocks.length === 0}
                 >
-                  {isSubmittingTransfer
-                    ? 'Appending Block...'
-                    : 'Append Custody Transfer'}
+                  <FileSpreadsheet size={13} aria-hidden="true" />
+                  <span>Export CSV Log</span>
                 </button>
               </div>
-            </form>
-          )}
-        </div>
-      </section>
+            </div>
+
+            {/* Smooth spring drawer for Log Custody Transfer */}
+            <AnimatePresence initial={false}>
+              {showTransferForm && (
+                <motion.form
+                  key="transfer-drawer"
+                  onSubmit={handleTransferSubmit}
+                  noValidate
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{
+                    type: 'spring',
+                    stiffness: 400,
+                    damping: 32,
+                  }}
+                  style={{ overflow: 'hidden' }}
+                >
+                  <div
+                    style={{
+                      marginTop: '16px',
+                      paddingTop: '16px',
+                      borderTop: '1px solid var(--border-hairline)',
+                      display: 'grid',
+                      gap: '12px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '10px',
+                      }}
+                    >
+                      <StampBadge variant="transfer">
+                        NEW CUSTODY_TRANSFER BLOCK
+                      </StampBadge>
+                      <span className="mono muted" style={{ fontSize: '11px' }}>
+                        TARGET INDEX #{String(blocks.length).padStart(2, '0')}
+                      </span>
+                    </div>
+
+                    <div className="form-row-2">
+                      <div className="field-group">
+                        <label htmlFor="transfer-exhibit" className="field-label">
+                          Exhibit *
+                        </label>
+                        <select
+                          id="transfer-exhibit"
+                          className="field-select"
+                          value={selectedExhibitKey}
+                          onChange={(e) =>
+                            handleSelectTransferExhibit(e.target.value)
+                          }
+                        >
+                          {exhibits.map((ex) => (
+                            <option key={ex.key} value={ex.key}>
+                              {ex.exhibitId} — {ex.caseId} ({ex.fileName})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="field-group">
+                        <label htmlFor="transfer-from" className="field-label">
+                          From Custodian *
+                        </label>
+                        <input
+                          id="transfer-from"
+                          type="text"
+                          className="field-input"
+                          placeholder="Current custodian or vault location"
+                          value={fromCustodian}
+                          onChange={(e) => setFromCustodian(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-row-2">
+                      <div className="field-group">
+                        <label htmlFor="transfer-to" className="field-label">
+                          To Custodian *
+                        </label>
+                        <input
+                          id="transfer-to"
+                          type="text"
+                          className="field-input"
+                          placeholder="Senior Analyst P. Nair — Lab Bay 02"
+                          value={toCustodian}
+                          onChange={(e) => setToCustodian(e.target.value)}
+                        />
+                      </div>
+
+                      <div className="field-group">
+                        <label htmlFor="transfer-notes" className="field-label">
+                          Transfer Reason / Location
+                        </label>
+                        <input
+                          id="transfer-notes"
+                          type="text"
+                          className="field-input"
+                          placeholder="Transferred for forensic timeline extraction"
+                          value={transferNotes}
+                          onChange={(e) => setTransferNotes(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    {transferError && (
+                      <div
+                        role="alert"
+                        className="mono"
+                        style={{
+                          padding: '8px 10px',
+                          border: '1px solid var(--verdict-tampered)',
+                          color: 'var(--verdict-tampered)',
+                          fontSize: '12px',
+                        }}
+                      >
+                        {transferError}
+                      </div>
+                    )}
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'flex-end',
+                        gap: '8px',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => setShowTransferForm(false)}
+                      >
+                        Cancel
+                      </button>
+                      <motion.button
+                        type="submit"
+                        className="btn btn-primary"
+                        disabled={isSubmittingTransfer}
+                        whileTap={{ scale: 0.97 }}
+                      >
+                        {isSubmittingTransfer
+                          ? 'Appending Block...'
+                          : 'Append Custody Transfer'}
+                      </motion.button>
+                    </div>
+                  </div>
+                </motion.form>
+              )}
+            </AnimatePresence>
+          </div>
+        </section>
+      </div>
 
       {/* Vertical Chronological Forensic Timeline */}
-      <section className="panel">
+      <section className="panel reg-card">
         <div className="panel-header">
           <h2 className="panel-title">03B // Chronological Custody Chain</h2>
           <span className="mono muted" style={{ fontSize: '11px' }}>
@@ -481,23 +525,86 @@ export default function LedgerPanel({
               No custody blocks match the active filter criteria.
             </p>
           ) : (
-            <div className="timeline">
-              {filteredBlocks.map((block) => {
+            <div
+              className="timeline"
+              key={`${eventFilter}-${searchQuery}-${blocks.length}`}
+            >
+              {filteredBlocks.map((block, listIdx) => {
                 const isBroken = brokenIndex === block.index;
+                const isScanned =
+                  scanState && block.index <= scanState.activeIndex;
+                const isScanFail =
+                  isScanned &&
+                  !scanState.valid &&
+                  block.index === scanState.brokenIndex;
+                const isScanPass = isScanned && !isScanFail;
+
                 const prevKey = `prev-${block.index}`;
                 const currKey = `curr-${block.index}`;
+                const isLast = listIdx === filteredBlocks.length - 1;
+                const staggerDelay = Math.min(listIdx * 0.04, 0.28);
+
+                const itemStateClass =
+                  isBroken || isScanFail
+                    ? 'timeline-item--scan-fail'
+                    : isScanPass
+                      ? 'timeline-item--scan-pass'
+                      : '';
+
+                const nodeStateClass =
+                  isBroken || isScanFail
+                    ? 'timeline-node--broken'
+                    : isScanPass
+                      ? 'timeline-node--pass'
+                      : '';
 
                 return (
-                  <article
+                  <motion.article
                     key={`${block.index}-${block.blockHash}`}
-                    className={`timeline-item ${
-                      isBroken ? 'timeline-item--broken' : ''
-                    }`}
+                    className={`timeline-item ${itemStateClass}`.trim()}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={
+                      isScanFail
+                        ? {
+                            opacity: 1,
+                            y: 0,
+                            boxShadow: [
+                              '0 0 0 0 rgba(239, 68, 68, 0)',
+                              '0 0 18px 0 rgba(239, 68, 68, 0.35)',
+                              'inset 0 0 0 1px rgba(239, 68, 68, 0.3)',
+                            ],
+                          }
+                        : { opacity: 1, y: 0 }
+                    }
+                    transition={{
+                      duration: 0.2,
+                      delay: staggerDelay,
+                      ease: 'easeOut',
+                    }}
                   >
+                    {!isLast && (
+                      <motion.div
+                        className="timeline-connector"
+                        initial={{ scaleY: 0 }}
+                        animate={{ scaleY: 1 }}
+                        transition={{
+                          duration: 0.22,
+                          delay: staggerDelay,
+                          ease: 'easeOut',
+                        }}
+                        style={{
+                          backgroundColor: isScanPass
+                            ? 'var(--verdict-verified)'
+                            : isScanFail || isBroken
+                              ? 'var(--verdict-tampered)'
+                              : undefined,
+                        }}
+                        aria-hidden="true"
+                      />
+                    )}
+
                     <span
-                      className={`timeline-node ${
-                        isBroken ? 'timeline-node--broken' : ''
-                      }`}
+                      className={`timeline-node ${nodeStateClass}`.trim()}
                       aria-hidden="true"
                     />
 
@@ -515,16 +622,20 @@ export default function LedgerPanel({
                         </span>
                         <StampBadge
                           variant={getEventBadgeVariant(block.eventType)}
+                          animateSlam={false}
                         >
                           {block.eventType}
                         </StampBadge>
                         <span
                           className="mono"
-                          style={{ fontSize: '12px', color: 'var(--text-secondary)' }}
+                          style={{
+                            fontSize: '12px',
+                            color: 'var(--text-secondary)',
+                          }}
                         >
                           {block.caseId} / {block.exhibitId}
                         </span>
-                        {isBroken && (
+                        {(isBroken || isScanFail) && (
                           <StampBadge variant="tampered">
                             BROKEN LINK DETECTED
                           </StampBadge>
@@ -585,7 +696,10 @@ export default function LedgerPanel({
                           marginBottom: '10px',
                         }}
                       >
-                        <span className="meta-label" style={{ marginRight: '8px' }}>
+                        <span
+                          className="meta-label"
+                          style={{ marginRight: '8px' }}
+                        >
                           Notes:
                         </span>
                         <span>{block.notes}</span>
@@ -597,13 +711,20 @@ export default function LedgerPanel({
                         <Link2 size={12} className="muted" aria-hidden="true" />
                         <span className="muted">prev:</span>
                         <span>{truncateHash(block.prevHash)}</span>
-                        <ArrowRight size={12} className="muted" aria-hidden="true" />
+                        <ArrowRight
+                          size={12}
+                          className="muted"
+                          aria-hidden="true"
+                        />
                         <span className="muted">block:</span>
                         <span
                           style={{
-                            color: isBroken
-                              ? 'var(--verdict-tampered)'
-                              : 'var(--text-primary)',
+                            color:
+                              isBroken || isScanFail
+                                ? 'var(--verdict-tampered)'
+                                : isScanPass
+                                  ? 'var(--verdict-verified)'
+                                  : 'var(--text-primary)',
                           }}
                         >
                           {truncateHash(block.blockHash)}
@@ -615,7 +736,13 @@ export default function LedgerPanel({
                           type="button"
                           className="btn"
                           style={{ padding: '4px 8px', fontSize: '10px' }}
-                          onClick={() => handleCopy(prevKey, block.prevHash)}
+                          onClick={() =>
+                            handleCopy(
+                              prevKey,
+                              `Block #${block.index} prevHash`,
+                              block.prevHash
+                            )
+                          }
                           title="Copy full 64-char prevHash"
                         >
                           {copiedKey === prevKey ? (
@@ -635,7 +762,13 @@ export default function LedgerPanel({
                           type="button"
                           className="btn"
                           style={{ padding: '4px 8px', fontSize: '10px' }}
-                          onClick={() => handleCopy(currKey, block.blockHash)}
+                          onClick={() =>
+                            handleCopy(
+                              currKey,
+                              `Block #${block.index} blockHash`,
+                              block.blockHash
+                            )
+                          }
                           title="Copy full 64-char blockHash"
                         >
                           {copiedKey === currKey ? (
@@ -652,7 +785,7 @@ export default function LedgerPanel({
                         </button>
                       </div>
                     </div>
-                  </article>
+                  </motion.article>
                 );
               })}
             </div>
@@ -667,7 +800,9 @@ export default function LedgerPanel({
             <h2 className="panel-title">
               Simulation Utilities // Demo Controls
             </h2>
-            <StampBadge variant="simulation">DEMO ONLY</StampBadge>
+            <StampBadge variant="simulation" animateSlam={false}>
+              DEMO ONLY
+            </StampBadge>
           </div>
           <span className="mono muted" style={{ fontSize: '11px' }}>
             FORENSIC TAMPER &amp; RESET TOOLS
@@ -684,7 +819,10 @@ export default function LedgerPanel({
               gap: '12px',
             }}
           >
-            <p className="muted" style={{ margin: 0, fontSize: '12px', maxWidth: '620px' }}>
+            <p
+              className="muted"
+              style={{ margin: 0, fontSize: '12px', maxWidth: '620px' }}
+            >
               <FlaskConical
                 size={12}
                 style={{
@@ -695,46 +833,49 @@ export default function LedgerPanel({
               />
               Use <strong>Simulate Tamper</strong> to alter a stored block payload
               without recomputing its SHA-256 block hash, then click{' '}
-              <strong>Verify Full Ledger</strong> in the header to demonstrate
-              real-time tamper detection.
+              <strong>Verify Full Ledger</strong> in the header to watch the
+              sequential integrity scan halt on the broken block.
             </p>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-              <button
+              <motion.button
                 type="button"
                 className="btn btn-danger"
                 onClick={handleSimulateTamper}
                 disabled={blocks.length === 0}
+                whileTap={{ scale: 0.97 }}
               >
                 <ShieldAlert size={13} aria-hidden="true" />
                 <span>Simulate Tamper</span>
-              </button>
+              </motion.button>
 
-              <button
-                type="button"
-                className="btn"
-                onClick={handleReset}
-              >
+              <button type="button" className="btn" onClick={handleReset}>
                 <RotateCcw size={13} aria-hidden="true" />
                 <span>Reset Demo Data</span>
               </button>
             </div>
           </div>
 
-          {tamperNotice && (
-            <div
-              role="status"
-              className="mono"
-              style={{
-                padding: '9px 12px',
-                border: '1px solid var(--verdict-tampered)',
-                color: 'var(--verdict-tampered)',
-                fontSize: '12px',
-              }}
-            >
-              {tamperNotice}
-            </div>
-          )}
+          <AnimatePresence>
+            {tamperNotice && (
+              <motion.div
+                role="status"
+                className="mono"
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                style={{
+                  padding: '9px 12px',
+                  border: '1px solid var(--verdict-tampered)',
+                  color: 'var(--verdict-tampered)',
+                  fontSize: '12px',
+                }}
+              >
+                {tamperNotice}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </section>
     </div>
